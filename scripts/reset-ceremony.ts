@@ -42,7 +42,7 @@ const { storage, circuits } = ceremonyConfig;
 // upload leaves an orphan here that no later run touches. R2 has no
 // native TTL, so reset is what reclaims them; a live-ceremony sweep is a
 // separate follow-up (orphan GC).
-const PENDING_PREFIX = "contributions/";
+const PENDING_PREFIX = `${storage.pendingZkeyPrefix}/`;
 
 async function confirmReset(force: boolean): Promise<boolean> {
   if (process.argv.includes("--yes")) return true;

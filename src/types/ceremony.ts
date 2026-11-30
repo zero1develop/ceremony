@@ -232,6 +232,8 @@ export interface CeremonyConfig {
     participantContributionsPrefix: string;
     participantsIndexPath: string;
     zkeyPrefix: string;
+    // R2 prefix for browser uploads that have not yet been accepted.
+    pendingZkeyPrefix: string;
     // Prefix for the per-participant per-circuit no-show counter keys.
     noShowPrefix: string;
     // Prefix for the per-participant opaque run-token keys (see QueueEntry.publicToken).

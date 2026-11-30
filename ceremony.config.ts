@@ -32,8 +32,8 @@ const CIRCUITS_DIR = "circuits";
 const PTAU_PATH = `${CIRCUITS_DIR}/pot_final.ptau`;
 
 export const ceremonyConfig: CeremonyConfig = {
-  name: "zero1develop-ceremony",
-  slug: "zero1develop-ceremony",
+  name: "zero1develop-ceremony-release-v1",
+  slug: "zero1develop-ceremony-release-v1",
   description:
     "Contribute your randomness to strengthen the ceremony and improve system security.",
   targetContributions: 500,
@@ -41,8 +41,8 @@ export const ceremonyConfig: CeremonyConfig = {
   endDate: "2026-12-19T00:00:00Z",
   provenance: {
     circuitRepository: "https://github.com/zero1develop/circuits",
-    circuitCommit: "e4c6fec248a952d2912fb802c1277551944f6106",
-    circuitTag: "ceremony-input-v1",
+    circuitCommit: "49e743dff56208cc01e811f2f2be3e50117b073d",
+    circuitTag: "ceremony-release-v1",
     // This slot contains 2026-12-20 00:00:00 UTC. Its exact slot boundary is
     // 2026-12-19 23:59:59 UTC.
     beaconTime: "2026-12-20T00:00:00Z",
@@ -66,7 +66,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "deposit",
       label: "Deposit",
       description: "Deposit funds into Zero1develop.",
-      constraints: "2,061",
+      constraints: "2,150",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/deposit.r1cs`,
@@ -74,10 +74,65 @@ export const ceremonyConfig: CeremonyConfig = {
       },
     },
     {
+      id: "withdraw_1",
+      label: "Withdraw 1",
+      description: "Withdraw with 1 input note.",
+      constraints: "17,154",
+      targetContributions: 500,
+      artifacts: {
+        r1csPath: `${CIRCUITS_DIR}/withdraw_1.r1cs`,
+        ptauPath: PTAU_PATH,
+      },
+    },
+    {
+      id: "withdraw_2",
+      label: "Withdraw 2",
+      description: "Withdraw with 2 input notes.",
+      constraints: "32,976",
+      targetContributions: 500,
+      artifacts: {
+        r1csPath: `${CIRCUITS_DIR}/withdraw_2.r1cs`,
+        ptauPath: PTAU_PATH,
+      },
+    },
+    {
+      id: "withdraw_3",
+      label: "Withdraw 3",
+      description: "Withdraw with 3 input notes.",
+      constraints: "48,798",
+      targetContributions: 500,
+      artifacts: {
+        r1csPath: `${CIRCUITS_DIR}/withdraw_3.r1cs`,
+        ptauPath: PTAU_PATH,
+      },
+    },
+    {
+      id: "withdraw_4",
+      label: "Withdraw 4",
+      description: "Withdraw with 4 input notes.",
+      constraints: "64,620",
+      targetContributions: 500,
+      artifacts: {
+        r1csPath: `${CIRCUITS_DIR}/withdraw_4.r1cs`,
+        ptauPath: PTAU_PATH,
+      },
+    },
+    {
+      id: "withdraw_5",
+      label: "Withdraw 5",
+      description: "Withdraw with 5 input notes.",
+      constraints: "80,442",
+      targetContributions: 500,
+      artifacts: {
+        r1csPath: `${CIRCUITS_DIR}/withdraw_5.r1cs`,
+        ptauPath: PTAU_PATH,
+      },
+    },
+    {
       id: "transact_1x1",
       label: "Transact 1×1",
       description: "Private transfer with 1 input note and 1 output note.",
-      constraints: "27,802",
+      constraints: "19,284",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_1x1.r1cs`,
@@ -88,7 +143,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_1x2",
       label: "Transact 1×2",
       description: "Private transfer with 1 input note and 2 output notes.",
-      constraints: "29,464",
+      constraints: "21,166",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_1x2.r1cs`,
@@ -99,7 +154,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_1x3",
       label: "Transact 1×3",
       description: "Private transfer with 1 input note and 3 output notes.",
-      constraints: "31,134",
+      constraints: "23,060",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_1x3.r1cs`,
@@ -110,7 +165,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_1x4",
       label: "Transact 1×4",
       description: "Private transfer with 1 input note and 4 output notes.",
-      constraints: "32,812",
+      constraints: "24,966",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_1x4.r1cs`,
@@ -121,7 +176,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_1x5",
       label: "Transact 1×5",
       description: "Private transfer with 1 input note and 5 output notes.",
-      constraints: "34,498",
+      constraints: "26,884",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_1x5.r1cs`,
@@ -132,7 +187,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_2x1",
       label: "Transact 2×1",
       description: "Private transfer with 2 input notes and 1 output note.",
-      constraints: "42,509",
+      constraints: "35,368",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_2x1.r1cs`,
@@ -143,7 +198,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_2x2",
       label: "Transact 2×2",
       description: "Private transfer with 2 input notes and 2 output notes.",
-      constraints: "44,176",
+      constraints: "37,256",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_2x2.r1cs`,
@@ -154,7 +209,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_2x3",
       label: "Transact 2×3",
       description: "Private transfer with 2 input notes and 3 output notes.",
-      constraints: "45,851",
+      constraints: "39,156",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_2x3.r1cs`,
@@ -165,7 +220,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_2x4",
       label: "Transact 2×4",
       description: "Private transfer with 2 input notes and 4 output notes.",
-      constraints: "47,534",
+      constraints: "41,068",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_2x4.r1cs`,
@@ -176,7 +231,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_2x5",
       label: "Transact 2×5",
       description: "Private transfer with 2 input notes and 5 output notes.",
-      constraints: "49,225",
+      constraints: "42,992",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_2x5.r1cs`,
@@ -187,7 +242,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_3x1",
       label: "Transact 3×1",
       description: "Private transfer with 3 input notes and 1 output note.",
-      constraints: "57,215",
+      constraints: "51,452",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_3x1.r1cs`,
@@ -198,7 +253,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_3x2",
       label: "Transact 3×2",
       description: "Private transfer with 3 input notes and 2 output notes.",
-      constraints: "58,886",
+      constraints: "53,346",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_3x2.r1cs`,
@@ -209,7 +264,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_3x3",
       label: "Transact 3×3",
       description: "Private transfer with 3 input notes and 3 output notes.",
-      constraints: "60,565",
+      constraints: "55,252",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_3x3.r1cs`,
@@ -220,7 +275,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_3x4",
       label: "Transact 3×4",
       description: "Private transfer with 3 input notes and 4 output notes.",
-      constraints: "62,252",
+      constraints: "57,170",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_3x4.r1cs`,
@@ -231,7 +286,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_3x5",
       label: "Transact 3×5",
       description: "Private transfer with 3 input notes and 5 output notes.",
-      constraints: "63,947",
+      constraints: "59,100",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_3x5.r1cs`,
@@ -242,7 +297,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_4x1",
       label: "Transact 4×1",
       description: "Private transfer with 4 input notes and 1 output note.",
-      constraints: "71,921",
+      constraints: "67,536",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_4x1.r1cs`,
@@ -253,7 +308,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_4x2",
       label: "Transact 4×2",
       description: "Private transfer with 4 input notes and 2 output notes.",
-      constraints: "73,596",
+      constraints: "69,436",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_4x2.r1cs`,
@@ -264,7 +319,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_4x3",
       label: "Transact 4×3",
       description: "Private transfer with 4 input notes and 3 output notes.",
-      constraints: "75,279",
+      constraints: "71,348",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_4x3.r1cs`,
@@ -275,7 +330,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_4x4",
       label: "Transact 4×4",
       description: "Private transfer with 4 input notes and 4 output notes.",
-      constraints: "76,970",
+      constraints: "73,272",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_4x4.r1cs`,
@@ -286,7 +341,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_4x5",
       label: "Transact 4×5",
       description: "Private transfer with 4 input notes and 5 output notes.",
-      constraints: "78,669",
+      constraints: "75,208",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_4x5.r1cs`,
@@ -297,7 +352,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_5x1",
       label: "Transact 5×1",
       description: "Private transfer with 5 input notes and 1 output note.",
-      constraints: "86,627",
+      constraints: "83,620",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_5x1.r1cs`,
@@ -308,7 +363,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_5x2",
       label: "Transact 5×2",
       description: "Private transfer with 5 input notes and 2 output notes.",
-      constraints: "88,306",
+      constraints: "85,526",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_5x2.r1cs`,
@@ -319,7 +374,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_5x3",
       label: "Transact 5×3",
       description: "Private transfer with 5 input notes and 3 output notes.",
-      constraints: "89,993",
+      constraints: "87,444",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_5x3.r1cs`,
@@ -330,7 +385,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_5x4",
       label: "Transact 5×4",
       description: "Private transfer with 5 input notes and 4 output notes.",
-      constraints: "91,688",
+      constraints: "89,374",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_5x4.r1cs`,
@@ -341,7 +396,7 @@ export const ceremonyConfig: CeremonyConfig = {
       id: "transact_5x5",
       label: "Transact 5×5",
       description: "Private transfer with 5 input notes and 5 output notes.",
-      constraints: "93,391",
+      constraints: "91,316",
       targetContributions: 500,
       artifacts: {
         r1csPath: `${CIRCUITS_DIR}/transact_5x5.r1cs`,
@@ -354,14 +409,15 @@ export const ceremonyConfig: CeremonyConfig = {
     accentColor: "#95C23A",
   },
   storage: {
-    manifestPath: "ceremony:manifest",
-    circuitStatePrefix: "ceremony:circuits",
-    receiptsPath: "ceremony:receipts",
-    participantContributionsPrefix: "ceremony:contributions:participants",
-    participantsIndexPath: "ceremony:contributions:participants:index",
-    zkeyPrefix: "zero1develop-ceremony/zkeys",
-    noShowPrefix: "ceremony:noshow",
-    runTokenPrefix: "ceremony:runtoken",
+    manifestPath: "ceremony:v2:manifest",
+    circuitStatePrefix: "ceremony:v2:circuits",
+    receiptsPath: "ceremony:v2:receipts",
+    participantContributionsPrefix: "ceremony:v2:contributions:participants",
+    participantsIndexPath: "ceremony:v2:contributions:participants:index",
+    zkeyPrefix: "zero1develop-ceremony-release-v1/zkeys",
+    pendingZkeyPrefix: "zero1develop-ceremony-release-v1/contributions",
+    noShowPrefix: "ceremony:v2:noshow",
+    runTokenPrefix: "ceremony:v2:runtoken",
   },
   copy: defaultCopy,
 };

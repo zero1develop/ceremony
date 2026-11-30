@@ -82,7 +82,7 @@ export async function POST(
           throw new Error("Not at front of the queue");
         }
 
-    const pathname = `contributions/${id}/${participant.participantId}-${randomUUID()}.zkey`;
+    const pathname = `${config.storage.pendingZkeyPrefix}/${id}/${participant.participantId}-${randomUUID()}.zkey`;
     return NextResponse.json(await createUploadUrl(pathname));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

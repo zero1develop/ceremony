@@ -231,7 +231,11 @@ async function consumeTurn(
 
 function isValidPendingBlobUrl(url: string, circuitId: string): boolean {
   const key = objectKeyFromPublicUrl(url);
-  return key?.startsWith(`contributions/${circuitId}/`) ?? false;
+  const config = getCeremonyConfig();
+  return (
+    key?.startsWith(`${config.storage.pendingZkeyPrefix}/${circuitId}/`) ??
+    false
+  );
 }
 
 type EligibilityResult =

@@ -365,6 +365,7 @@ async function main() {
         ceremonyConfig.storage.participantContributionsPrefix,
       participantsIndexPath: ceremonyConfig.storage.participantsIndexPath,
       zkeyPrefix: ceremonyConfig.storage.zkeyPrefix,
+      pendingZkeyPrefix: ceremonyConfig.storage.pendingZkeyPrefix,
     },
   };
 
