@@ -160,8 +160,8 @@ export async function getCircuitState(
 export async function getAllCircuitStates(): Promise<CircuitState[]> {
   const config = getCeremonyConfig();
   // One MGET, not one GET per circuit. This is the hot read path behind the
-  // status/queue/eligibility polls; with ~27 circuits the per-key version fired
-  // ~27 Upstash commands per request, which is what exhausted the KV request
+  // status/queue/eligibility polls; with 31 circuits the per-key version fired
+  // ~31 Upstash commands per request, which is what exhausted the KV request
   // quota under load. Batching keeps it at a single command.
   const states = await getJsonMany<CircuitState>(
     config.circuits.map((circuit) =>

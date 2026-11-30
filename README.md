@@ -39,7 +39,7 @@ people each fold their own secret randomness into the key, one after another, an
 destroy it. The final key is safe unless **every single** contributor colluded or was
 compromised. One honest contributor is enough.
 
-This app runs that ceremony for all **26 Zero1develop circuits** entirely in the
+This app runs that ceremony for all **31 Zero1develop circuits** entirely in the
 browser:
 
 - **Your randomness never leaves your device.** The contribution is computed in a
@@ -83,12 +83,13 @@ browser:
 
 ## The circuits
 
-The ceremony covers 27 circuits. Contributors contribute to every circuit in sequence
+The ceremony covers 31 circuits. Contributors contribute to every circuit in sequence
 (largest circuits take the most time).
 
 | Circuit | What it proves |
 | --- | --- |
 | `deposit` | Deposit funds into Zero1develop. |
+| `withdraw_N` (N ∈ 1..5) | Spend **N** notes and withdraw their complete aggregate value without creating a change note — 5 variants. |
 | `transact_NxM` (N,M ∈ 1..5) | A private transfer with **N** input notes and **M** output notes — 25 variants, from `transact_1x1` to `transact_5x5`. |
 
 Larger `N×M` circuits have more constraints and take longer to contribute to. Exact
@@ -106,7 +107,7 @@ constraint counts are listed in [`ceremony.config.ts`](./ceremony.config.ts).
   supported).
 - A **GitHub account** — sign-in is required purely to prevent spam and to give each
   participant a place in the queue. No other data is collected.
-- **Time and a device that stays awake.** Contributing to all 27 circuits runs entirely
+- **Time and a device that stays awake.** Contributing to all 31 circuits runs entirely
   in your browser and takes anywhere from ~15 minutes to well over an hour depending on
   your hardware and connection (see [How long it takes](#how-long-it-takes)). Keep the
   tab open and foregrounded until it finishes.
@@ -204,8 +205,7 @@ so you never have to run code from this project to trust its output.
    the r1cs from this app).
 4. **The Powers of Tau (`.ptau`) file** the ceremony was built on. It uses the Privacy &
    Scaling Explorations [Perpetual Powers of Tau](https://github.com/privacy-scaling-explorations/perpetualpowersoftau)
-   `pot28_0080` file, sized per circuit (`ppot_0080_<NN>.ptau`, where `<NN>` is the
-   smallest power of two that fits the circuit's constraints). `setup:ptau` downloads it
+   `ppot_0080_17.ptau` file for all 31 circuits. `setup:ptau` downloads it
    from the public PSE bucket; you can fetch the same file independently — its provenance
    comes from the public PPoT ceremony, not from this deployment.
 
@@ -241,7 +241,7 @@ snarkjs zkey verify deposit.r1cs powersOfTau_final.ptau deposit.final.zkey
 ```
 
 It also prints the Blake2b hash of **every** contribution in the chain and the beacon —
-keep this output for Step 4. Repeat for all 27 circuits.
+keep this output for Step 4. Repeat for all 31 circuits.
 
 ### Step 3 — The beacon is public, unpredictable randomness
 
