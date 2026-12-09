@@ -17,6 +17,7 @@ const appleClientId = process.env.APPLE_CLIENT_ID?.trim();
 const appleTeamId = process.env.APPLE_TEAM_ID?.trim();
 const appleKeyId = process.env.APPLE_KEY_ID?.trim();
 const applePrivateKey = process.env.APPLE_PRIVATE_KEY?.trim();
+const secureAuthCookies = process.env.NEXTAUTH_URL?.trim().startsWith("https://") ?? false;
 const oauthProxyUrl = process.env.OAUTH_PROXY_URL?.trim();
 const oauthProxyAgent = oauthProxyUrl
   ? new HttpsProxyAgent(oauthProxyUrl)
@@ -137,6 +138,25 @@ if (twitterClientId && twitterClientSecret) {
 export const authOptions: NextAuthOptions = {
   providers,
   session: { strategy: "jwt" },
+  // Apple returns the authorization response with a cross-site form POST.
+  // SameSite=Lax (NextAuth's default) omits the PKCE cookie on that request.
+  // Apple web sign-in requires HTTPS, so allow the verifier cookie on the
+  // production callback while retaining the safer local HTTP default.
+  cookies:
+    appleClientId && secureAuthCookies
+      ? {
+          pkceCodeVerifier: {
+            name: "__Secure-next-auth.pkce.code_verifier",
+            options: {
+              httpOnly: true,
+              sameSite: "none",
+              path: "/",
+              secure: true,
+              maxAge: 15 * 60,
+            },
+          },
+        }
+      : undefined,
   callbacks: {
     jwt({ token, account, profile }) {
       if (profile && account?.provider === "github") {
