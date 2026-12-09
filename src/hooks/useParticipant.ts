@@ -2,7 +2,7 @@
 
 import { useSession, signIn } from "next-auth/react";
 
-export type AuthMethod = "github" | "twitter";
+export type AuthMethod = "github" | "twitter" | "google" | "apple";
 
 export function useParticipant() {
   const { data: session, status } = useSession();

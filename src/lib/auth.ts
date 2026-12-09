@@ -1,13 +1,22 @@
 import type { NextAuthOptions } from "next-auth";
+import AppleProvider from "next-auth/providers/apple";
 import GitHubProvider from "next-auth/providers/github";
+import GoogleProvider from "next-auth/providers/google";
 import TwitterProvider from "next-auth/providers/twitter";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { request as httpsRequest } from "node:https";
 
 import { env } from "./env";
+import { createAppleClientSecret } from "./apple-client-secret";
 
 const twitterClientId = process.env.TWITTER_CLIENT_ID?.trim();
 const twitterClientSecret = process.env.TWITTER_CLIENT_SECRET?.trim();
+const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+const appleClientId = process.env.APPLE_CLIENT_ID?.trim();
+const appleTeamId = process.env.APPLE_TEAM_ID?.trim();
+const appleKeyId = process.env.APPLE_KEY_ID?.trim();
+const applePrivateKey = process.env.APPLE_PRIVATE_KEY?.trim();
 const oauthProxyUrl = process.env.OAUTH_PROXY_URL?.trim();
 const oauthProxyAgent = oauthProxyUrl
   ? new HttpsProxyAgent(oauthProxyUrl)
@@ -15,6 +24,17 @@ const oauthProxyAgent = oauthProxyUrl
 if (Boolean(twitterClientId) !== Boolean(twitterClientSecret)) {
   throw new Error(
     "TWITTER_CLIENT_ID and TWITTER_CLIENT_SECRET must either both be set or both be omitted.",
+  );
+}
+if (Boolean(googleClientId) !== Boolean(googleClientSecret)) {
+  throw new Error(
+    "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must either both be set or both be omitted.",
+  );
+}
+const appleValues = [appleClientId, appleTeamId, appleKeyId, applePrivateKey];
+if (appleValues.some(Boolean) && !appleValues.every(Boolean)) {
+  throw new Error(
+    "APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, and APPLE_PRIVATE_KEY must either all be set or all be omitted.",
   );
 }
 
@@ -28,6 +48,29 @@ const providers: NextAuthOptions["providers"] = [
     authorization: { params: { scope: "read:user gist" } },
   }),
 ];
+
+if (googleClientId && googleClientSecret) {
+  providers.push(
+    GoogleProvider({
+      clientId: googleClientId,
+      clientSecret: googleClientSecret,
+    }),
+  );
+}
+
+if (appleClientId && appleTeamId && appleKeyId && applePrivateKey) {
+  providers.push(
+    AppleProvider({
+      clientId: appleClientId,
+      clientSecret: createAppleClientSecret({
+        clientId: appleClientId,
+        teamId: appleTeamId,
+        keyId: appleKeyId,
+        privateKey: applePrivateKey,
+      }),
+    }),
+  );
+}
 
 if (twitterClientId && twitterClientSecret) {
   providers.push(
@@ -117,12 +160,34 @@ export const authOptions: NextAuthOptions = {
             twitter.data.username ?? twitter.data.name ?? "";
           token.authProvider = "twitter";
         }
+      } else if (profile && account?.provider === "google") {
+        const google = profile as {
+          sub?: string;
+          name?: string;
+          email?: string;
+        };
+        if (google.sub) {
+          token.participantId = `google:${google.sub}`;
+          token.participantName = google.name ?? google.email ?? "";
+          token.authProvider = "google";
+        }
+      } else if (profile && account?.provider === "apple") {
+        const apple = profile as {
+          sub?: string;
+          email?: string;
+          name?: string;
+        };
+        if (apple.sub) {
+          token.participantId = `apple:${apple.sub}`;
+          token.participantName = apple.name ?? apple.email ?? "Apple user";
+          token.authProvider = "apple";
+        }
       }
 
       // Only GitHub tokens have the Gist scope used by the attestation route.
       if (account?.provider === "github" && account.access_token) {
         token.accessToken = account.access_token;
-      } else if (account?.provider === "twitter") {
+      } else if (account) {
         delete token.accessToken;
       }
       return token;
@@ -130,7 +195,11 @@ export const authOptions: NextAuthOptions = {
     session({ session, token }) {
       session.participantId = token.participantId as string;
       session.participantName = token.participantName as string;
-      session.authProvider = token.authProvider as "github" | "twitter";
+      session.authProvider = token.authProvider as
+        | "github"
+        | "twitter"
+        | "google"
+        | "apple";
       return session;
     },
   },

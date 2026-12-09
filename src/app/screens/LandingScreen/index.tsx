@@ -22,7 +22,7 @@ export function LandingScreen({
   onBegin,
   onVerify,
 }: {
-  onAuth: (method: "github" | "twitter") => void;
+  onAuth: (method: "github" | "twitter" | "google" | "apple") => void;
   onBegin: () => void;
   onVerify: () => void;
 }) {
@@ -33,6 +33,8 @@ export function LandingScreen({
   const { eligibility, eligibilityLoading } = useParticipantEligibility();
   const [downloadingReceipts, setDownloadingReceipts] = useState(false);
   const [twitterEnabled, setTwitterEnabled] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [appleEnabled, setAppleEnabled] = useState(false);
   const [gistUrl, setGistUrl] = useState<string | null>(null);
   const [checkingGist, setCheckingGist] = useState(false);
   const [publishingGist, setPublishingGist] = useState(false);
@@ -41,6 +43,8 @@ export function LandingScreen({
   useEffect(() => {
     void getProviders().then((providers) => {
       setTwitterEnabled(Boolean(providers?.twitter));
+      setGoogleEnabled(Boolean(providers?.google));
+      setAppleEnabled(Boolean(providers?.apple));
     });
   }, []);
 
@@ -307,6 +311,16 @@ export function LandingScreen({
             {twitterEnabled && (
               <Button onClick={() => onAuth("twitter")}>
                 {copy.landing.twitterCta}
+              </Button>
+            )}
+            {googleEnabled && (
+              <Button onClick={() => onAuth("google")}>
+                {copy.landing.googleCta}
+              </Button>
+            )}
+            {appleEnabled && (
+              <Button onClick={() => onAuth("apple")}>
+                {copy.landing.appleCta}
               </Button>
             )}
           </div>

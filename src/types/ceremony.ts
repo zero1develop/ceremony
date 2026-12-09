@@ -61,6 +61,8 @@ export interface CeremonyCopy {
     authNote: string;
     githubCta: string;
     twitterCta: string;
+    googleCta: string;
+    appleCta: string;
     beginCta: string;
     eligibilityLoadingCta: string;
     downloadReceiptsCta: string;

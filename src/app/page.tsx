@@ -75,7 +75,9 @@ export default function CeremonyPage() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [step]);
 
-  const handleAuth = (method: "github" | "twitter") => {
+  const handleAuth = (
+    method: "github" | "twitter" | "google" | "apple",
+  ) => {
     if (status && !status.isActive) return;
     authenticate(method);
   };

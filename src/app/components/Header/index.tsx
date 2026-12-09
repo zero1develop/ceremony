@@ -28,7 +28,11 @@ export function Header({
       ? "X"
       : authProvider === "github"
         ? "GitHub"
-        : null;
+        : authProvider === "google"
+          ? "Google"
+          : authProvider === "apple"
+            ? "Apple"
+            : null;
 
   return (
     <header className={styles.header}>
