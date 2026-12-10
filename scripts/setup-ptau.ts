@@ -1,4 +1,5 @@
-import { createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -22,11 +23,15 @@ process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-const PPOT_BASE_URL =
-  "https://pse-trusted-setup-ppot.s3.eu-central-1.amazonaws.com/pot28_0080";
+const PTAU_NAME = "bls12381_powers_17.ptau";
+const PTAU_URL =
+  process.env.BLS12381_PTAU_URL ??
+  "https://cardano-trusted-setup-test.s3.us-east-2.amazonaws.com/Cardano-PPOT-Results/pot23_final_17.ptau";
+const PTAU_SHA256 =
+  "3612a8af7a073d97c4665b08ec783da547edb8578128ca6efc42de288b2616f6";
 
 const CIRCUITS_DIR = "circuits";
-const PTAU_DEST = path.resolve(process.cwd(), CIRCUITS_DIR, "pot_final.ptau");
+const PTAU_DEST = path.resolve(process.cwd(), CIRCUITS_DIR, PTAU_NAME);
 
 interface CircuitInfo {
   id: string;
@@ -34,7 +39,7 @@ interface CircuitInfo {
   nConstraints: number;
 }
 
-const MAX_PTAU_DEGREE = 28;
+const MAX_PTAU_DEGREE = 17;
 
 function requiredDegree(maxConstraints: number): number {
   if (maxConstraints <= 0) return 1;
@@ -50,17 +55,33 @@ function requiredDegree(maxConstraints: number): number {
   return Math.max(1, k);
 }
 
-function ptauUrl(degree: number): string {
-  const dd = String(degree).padStart(2, "0");
-  return `${PPOT_BASE_URL}/ppot_0080_${dd}.ptau`;
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024)
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+async function sha256(filePath: string): Promise<string> {
+  const digest = createHash("sha256");
+  await new Promise<void>((resolve, reject) => {
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk) => digest.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", resolve);
+  });
+  return digest.digest("hex");
+}
+
+async function verifyPinnedPtauHash(): Promise<void> {
+  const actual = await sha256(PTAU_DEST);
+  if (actual !== PTAU_SHA256) {
+    throw new Error(
+      `${PTAU_NAME} SHA-256 mismatch: expected ${PTAU_SHA256}, got ${actual}.`,
+    );
+  }
+  console.log(`  SHA-256: ${actual}`);
 }
 
 async function readCircuitConstraints(): Promise<CircuitInfo[]> {
@@ -154,7 +175,7 @@ async function main() {
   const force = process.argv.includes("--force");
   const verify = process.argv.includes("--verify");
 
-  console.log("=== Setup PPoT Phase 2 file ===\n");
+  console.log("=== Setup BLS12-381 Powers of Tau ===\n");
 
   console.log("Reading circuit constraints...");
   const circuits = await readCircuitConstraints();
@@ -186,10 +207,13 @@ async function main() {
 
   if (needsDownload) {
     console.log("Downloading ptau file...");
-    const url = ptauUrl(degree);
-    const size = await downloadPtau(url, PTAU_DEST);
+    const size = await downloadPtau(PTAU_URL, PTAU_DEST);
     console.log(`  Saved to ${PTAU_DEST} (${formatBytes(size)})\n`);
   }
+
+  console.log("Checking pinned BLS12-381 ptau digest...");
+  await verifyPinnedPtauHash();
+  console.log();
 
   if (verify) {
     console.log("Verifying ptau file (this may take a while for large files)...");

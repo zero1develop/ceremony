@@ -5,10 +5,11 @@ import process from "node:process";
 
 import {
   exportVerificationKey,
-  parseMpcParams,
   verify,
   type Groth16VerificationKey,
 } from "@wonderland/cabure-crypto";
+
+import { parseMpcParams } from "@/lib/mpc-params";
 
 import { ceremonyConfig } from "../ceremony.config";
 

@@ -2,15 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 
 import {
-  parseMpcParams,
   verifyChain,
-  type MpcParams,
 } from "@wonderland/cabure-crypto";
 
 import "@/lib/snarkjs-gc-guard";
 import { getCeremonyConfig, type CeremonyConfig } from "@/lib/ceremony-config";
 import { verifyRemote } from "@/lib/external-verifier";
 import { loadPtau } from "@/lib/ptau-loader";
+import { parseMpcParams, type MpcParams } from "@/lib/mpc-params";
 import { getParticipant } from "@/lib/participant-auth";
 import {
   computeChainHash,

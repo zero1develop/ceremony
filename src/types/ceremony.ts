@@ -84,6 +84,9 @@ export interface CeremonyCopy {
     circuitSourceLabel: string;
     frozenCommitLabel: string;
     releaseTagLabel: string;
+    curveLabel: string;
+    ptauFileLabel: string;
+    ptauHashLabel: string;
     beaconCommitmentLabel: string;
     beaconSlotLabel: string;
     startTimeLabel: string;
@@ -202,7 +205,10 @@ export interface CeremonyConfig {
   provenance: {
     circuitRepository: string;
     circuitCommit: string;
-    circuitTag: string;
+    circuitTag?: string;
+    curve: string;
+    ptauFile: string;
+    ptauSha256: string;
     beaconTime: string;
     beaconSlot: number;
   };

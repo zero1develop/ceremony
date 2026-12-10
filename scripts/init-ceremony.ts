@@ -6,11 +6,11 @@ import process from "node:process";
 import { loadEnvConfig } from "@next/env";
 import {
   generateInitialZkey,
-  parseMpcParams,
   verify,
 } from "@wonderland/cabure-crypto";
 
 import { getEndDateDeadlineMs } from "@/lib/ceremony-state";
+import { parseMpcParams } from "@/lib/mpc-params";
 import { putBinary, readR2Config } from "@/lib/blob-store";
 import {
   clearParticipantContributions,
@@ -141,7 +141,9 @@ async function main() {
   );
   console.log(`Start date:  ${startDate ?? "(initialization time)"}`);
   console.log(`End date:    ${endDate ?? "(none)"}`);
-  console.log(`Circuit tag: ${ceremonyConfig.provenance.circuitTag}`);
+  if (ceremonyConfig.provenance.circuitTag) {
+    console.log(`Circuit tag: ${ceremonyConfig.provenance.circuitTag}`);
+  }
   console.log(`Circuit SHA: ${ceremonyConfig.provenance.circuitCommit}`);
   console.log(`Beacon slot: ${ceremonyConfig.provenance.beaconSlot}`);
   console.log();

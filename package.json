@@ -9,8 +9,10 @@
     "setup:ptau": "tsx scripts/setup-ptau.ts",
     "init:ceremony": "node --max-old-space-size=8192 --import tsx scripts/init-ceremony.ts",
     "reset:ceremony": "tsx scripts/reset-ceremony.ts",
+    "reset:legacy-ceremony": "tsx scripts/reset-ceremony.ts --legacy",
     "finalize:ceremony": "node --max-old-space-size=8192 --import tsx scripts/finalize-ceremony.ts",
     "verify:ceremony": "node --max-old-space-size=8192 --import tsx scripts/verify-ceremony.ts",
+    "test:bls-mpc": "node --max-old-space-size=8192 --import tsx scripts/test-bls-mpc.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -21,6 +23,7 @@
     "@upstash/redis": "1.36.2",
     "@vercel/functions": "^3.7.5",
     "@wonderland/cabure-crypto": "2.0.0",
+    "ffjavascript": "0.3.1",
     "google-auth-library": "^10.9.0",
     "https-proxy-agent": "^7.0.6",
     "next": "15.5.12",

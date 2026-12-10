@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline/promises";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -22,10 +22,10 @@ async function del(urls: string[], _options?: { token?: string }) {
 }
 
 import {
-  clearParticipantContributions,
+  deleteKeys,
   getJson,
-  listClear,
   listRange,
+  scanKeys,
   setMembers,
 } from "@/lib/kv-store";
 import type {
@@ -35,7 +35,22 @@ import type {
 } from "@/lib/ceremony-state";
 import { ceremonyConfig } from "../ceremony.config";
 
-const { storage, circuits } = ceremonyConfig;
+const LEGACY_STORAGE = {
+  manifestPath: "ceremony:v2:manifest",
+  circuitStatePrefix: "ceremony:v2:circuits",
+  receiptsPath: "ceremony:v2:receipts",
+  participantContributionsPrefix: "ceremony:v2:contributions:participants",
+  participantsIndexPath: "ceremony:v2:contributions:participants:index",
+  zkeyPrefix: "zero1develop-ceremony-release-v1/zkeys",
+  pendingZkeyPrefix: "zero1develop-ceremony-release-v1/contributions",
+  noShowPrefix: "ceremony:v2:noshow",
+  runTokenPrefix: "ceremony:v2:runtoken",
+} satisfies typeof ceremonyConfig.storage;
+
+const legacy = process.argv.includes("--legacy");
+const storage = legacy ? LEGACY_STORAGE : ceremonyConfig.storage;
+const { circuits } = ceremonyConfig;
+const redisNamespacePattern = legacy ? "ceremony:v2:*" : "ceremony:v3:*";
 
 // Client uploads land here before the contribute route copies them under
 // zkeyPrefix (see the contribute route's isValidPendingBlobUrl). An aborted
@@ -47,12 +62,14 @@ const PENDING_PREFIX = `${storage.pendingZkeyPrefix}/`;
 async function confirmReset(force: boolean): Promise<boolean> {
   if (process.argv.includes("--yes")) return true;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const warning = force
+  const warning = legacy
+    ? 'Type "RESET LEGACY" to wipe the release-v1 ceremony: '
+    : force
     ? 'Type "RESET" to wipe a finalized ceremony: '
     : 'Type "RESET" to wipe all ceremony data: ';
   const answer = await rl.question(warning);
   rl.close();
-  return answer.trim() === "RESET";
+  return answer.trim() === (legacy ? "RESET LEGACY" : "RESET");
 }
 
 async function listAllBlobs(
@@ -110,9 +127,14 @@ async function deleteAllByPrefix(
 async function backup(
   pendingBlobs: ListBlobResultBlob[],
   chainBlobs: ListBlobResultBlob[],
+  redisKeys: string[],
 ): Promise<string> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const dir = path.resolve(process.cwd(), "backups", stamp);
+  const dir = path.resolve(
+    process.cwd(),
+    "backups",
+    legacy ? `legacy-${stamp}` : stamp,
+  );
   await mkdir(dir, { recursive: true });
 
   const manifest = await getJson<ManifestState>(storage.manifestPath);
@@ -128,7 +150,15 @@ async function backup(
   await writeFile(
     path.join(dir, "state.json"),
     JSON.stringify(
-      { manifest, circuitStates, receipts, participants, pendingBlobs, chainBlobs },
+      {
+        manifest,
+        circuitStates,
+        receipts,
+        participants,
+        redisKeys,
+        pendingBlobs,
+        chainBlobs,
+      },
       null,
       2,
     ),
@@ -189,9 +219,10 @@ async function main() {
   console.log("Listing Cloudflare R2 objects...");
   const chainBlobs = await listAllBlobs(`${storage.zkeyPrefix}/`, token);
   const pendingBlobs = await listAllBlobs(PENDING_PREFIX, token);
+  const redisKeys = await scanKeys(redisNamespacePattern);
 
   console.log("Backing up state...");
-  const backupDir = await backup(pendingBlobs, chainBlobs);
+  const backupDir = await backup(pendingBlobs, chainBlobs, redisKeys);
   console.log(`  Backup written to ${backupDir}`);
 
   // Delete blobs before KV. If a transient blob failure aborts the run, KV is
@@ -207,24 +238,18 @@ async function main() {
   );
 
   console.log("Deleting Redis keys...");
-  const redisKeys = [
-    storage.manifestPath,
-    storage.receiptsPath,
-    ...circuits.map((c) => `${storage.circuitStatePrefix}:${c.id}`),
-    ...circuits.map((c) => `${storage.manifestPath}:lock:${c.id}`),
-  ];
+  const deletedKeys = await deleteKeys(redisKeys);
+  console.log(`  Deleted ${deletedKeys} key(s).`);
 
-  const deletedCounts = await Promise.all(
-    redisKeys.map((key) => listClear(key)),
-  );
-  const clearedParticipants = await clearParticipantContributions({
-    participantsIndexKey: storage.participantsIndexPath,
-    participantContributionsPrefix: storage.participantContributionsPrefix,
-  });
-  const deletedKeys = deletedCounts.reduce((sum, n) => sum + n, 0);
-  console.log(
-    `  Deleted ${deletedKeys} keys and ${clearedParticipants} participant index entries.`,
-  );
+  if (legacy) {
+    console.log("Deleting local release-v1 genesis and PTAU artifacts...");
+    const genesisDir = path.resolve(process.cwd(), "public", "genesis");
+    const oldPtau = path.resolve(process.cwd(), "circuits", "pot_final.ptau");
+    await rm(genesisDir, { recursive: true, force: true });
+    await mkdir(genesisDir, { recursive: true });
+    await rm(oldPtau, { force: true });
+    console.log("  Local legacy artifacts deleted; public/finalize was preserved.");
+  }
 
   console.log("Ceremony data reset complete.");
   process.exit(0);

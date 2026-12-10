@@ -8,12 +8,12 @@ import {
   applyBeacon,
   exportVerificationKey,
   type Groth16VerificationKey,
-  parseMpcParams,
   verify,
   verifyChainForCircuit,
 } from "@wonderland/cabure-crypto";
 
 import { getEndDateDeadlineMs } from "@/lib/ceremony-state";
+import { parseMpcParams } from "@/lib/mpc-params";
 import { getJson, listRange, setJson } from "@/lib/kv-store";
 import { ceremonyConfig } from "../ceremony.config";
 

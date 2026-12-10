@@ -118,6 +118,29 @@ export async function listClear(key: string): Promise<number> {
   return redis().del(key);
 }
 
+export async function scanKeys(pattern: string): Promise<string[]> {
+  const client = redis();
+  const keys: string[] = [];
+  let cursor = 0;
+  do {
+    const result = await client.scan(cursor, { match: pattern, count: 1000 });
+    cursor = Number(result[0]);
+    keys.push(...result[1]);
+  } while (cursor !== 0);
+  return keys;
+}
+
+export async function deleteKeys(keys: string[]): Promise<number> {
+  if (keys.length === 0) return 0;
+  const client = redis();
+  const batchSize = 100;
+  let deleted = 0;
+  for (let index = 0; index < keys.length; index += batchSize) {
+    deleted += await client.del(...keys.slice(index, index + batchSize));
+  }
+  return deleted;
+}
+
 // Fence: commit only while the caller still holds the per-circuit lock. KEYS[1]
 // is the lock key, ARGV[1] the caller's token. The four writes run only if the
 // lock still holds that token, all in one atomic server-side step. See

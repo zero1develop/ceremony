@@ -203,11 +203,11 @@ so you never have to run code from this project to trust its output.
 3. **The circuit `.r1cs` files**, from the *audited* Zero1develop circuits release
    (compile them yourself from the audited sources for maximum assurance — do not take
    the r1cs from this app).
-4. **The Powers of Tau (`.ptau`) file** the ceremony was built on. It uses the Privacy &
-   Scaling Explorations [Perpetual Powers of Tau](https://github.com/privacy-scaling-explorations/perpetualpowersoftau)
-   `ppot_0080_17.ptau` file for all 31 circuits. `setup:ptau` downloads it
-   from the public PSE bucket; you can fetch the same file independently — its provenance
-   comes from the public PPoT ceremony, not from this deployment.
+4. **The Powers of Tau (`.ptau`) file** the ceremony was built on. All 31
+   BLS12-381 circuits use `bls12381_powers_17.ptau`. Its SHA-256 digest is
+   `3612a8af7a073d97c4665b08ec783da547edb8578128ca6efc42de288b2616f6`.
+   `setup:ptau` downloads the canonical Cardano BLS12-381 file and rejects it
+   unless that pinned digest matches.
 
 > The `.r1cs` and `.ptau` are the trust roots that come from *outside* this deployment.
 > Getting them from the audited circuit release and the canonical PPoT — not from this
@@ -236,7 +236,7 @@ the Powers of Tau through every contribution and the final beacon, and confirms 
 final key is internally consistent:
 
 ```bash
-snarkjs zkey verify deposit.r1cs powersOfTau_final.ptau deposit.final.zkey
+snarkjs zkey verify deposit.r1cs bls12381_powers_17.ptau deposit.final.zkey
 # Expect: "ZKey Ok!"
 ```
 
@@ -551,7 +551,7 @@ circuits: [
     targetContributions: 5,              // per-circuit target
     artifacts: {
       r1csPath: "circuits/deposit.r1cs", // path relative to the project root
-      ptauPath: PTAU_PATH,               // circuits/pot_final.ptau, downloaded by setup:ptau
+      ptauPath: PTAU_PATH,               // circuits/bls12381_powers_17.ptau
     },
   },
   // …
