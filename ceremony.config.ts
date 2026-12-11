@@ -32,13 +32,13 @@ const CIRCUITS_DIR = "circuits";
 const PTAU_PATH = `${CIRCUITS_DIR}/bls12381_powers_17.ptau`;
 
 export const ceremonyConfig: CeremonyConfig = {
-  name: "zero1develop-ceremony-release-v2",
-  slug: "zero1develop-ceremony-release-v2",
+  name: "ceremony-release-BLS12-381",
+  slug: "ceremony-release-BLS12-381",
   description:
     "Contribute your randomness to strengthen the ceremony and improve system security.",
   targetContributions: 500,
-  startDate: "2026-11-25T00:00:00Z",
-  endDate: "2026-12-19T00:00:00Z",
+  startDate: "2026-12-12T00:00:00Z",
+  endDate: "2027-01-01T00:00:00Z",
   provenance: {
     circuitRepository: "https://github.com/zero1develop/circuits",
     circuitCommit: "2cb6c616e7bc8e027925922325df14d1863a9304",
@@ -47,10 +47,10 @@ export const ceremonyConfig: CeremonyConfig = {
     ptauFile: "bls12381_powers_17.ptau",
     ptauSha256:
       "3612a8af7a073d97c4665b08ec783da547edb8578128ca6efc42de288b2616f6",
-    // This slot contains 2026-12-20 00:00:00 UTC. Its exact slot boundary is
-    // 2026-12-19 23:59:59 UTC.
-    beaconTime: "2026-12-20T00:00:00Z",
-    beaconSlot: 15908398,
+    // First Ethereum beacon slot after the committed 2027-01-01 12:00:00 UTC
+    // target. Its exact slot boundary is 2027-01-01 12:00:11 UTC.
+    beaconTime: "2027-01-01T12:00:00Z",
+    beaconSlot: 15998399,
   },
   queueTimeoutSeconds: 300,
   // A front-runner must claim (fast liveness ping) within 30s of reaching the
@@ -418,8 +418,8 @@ export const ceremonyConfig: CeremonyConfig = {
     receiptsPath: "ceremony:v3:receipts",
     participantContributionsPrefix: "ceremony:v3:contributions:participants",
     participantsIndexPath: "ceremony:v3:contributions:participants:index",
-    zkeyPrefix: "zero1develop-ceremony-release-v2/zkeys",
-    pendingZkeyPrefix: "zero1develop-ceremony-release-v2/contributions",
+    zkeyPrefix: "ceremony-release-BLS12-381/zkeys",
+    pendingZkeyPrefix: "ceremony-release-BLS12-381/contributions",
     noShowPrefix: "ceremony:v3:noshow",
     runTokenPrefix: "ceremony:v3:runtoken",
   },
