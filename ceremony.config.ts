@@ -41,7 +41,7 @@ export const ceremonyConfig: CeremonyConfig = {
   endDate: "2026-12-19T00:00:00Z",
   provenance: {
     circuitRepository: "https://github.com/zero1develop/circuits",
-    circuitCommit: "6525ce52b43faf373d3ffbd0ae019fccec1750de",
+    circuitCommit: "2cb6c616e7bc8e027925922325df14d1863a9304",
     circuitTag: "ceremony-release-BLS12-381",
     curve: "BLS12-381",
     ptauFile: "bls12381_powers_17.ptau",
