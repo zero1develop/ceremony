@@ -6,12 +6,16 @@ import process from "node:process";
 import {
   exportVerificationKey,
   verify,
-  type Groth16VerificationKey,
 } from "@wonderland/cabure-crypto";
 
 import { parseMpcParams } from "@/lib/mpc-params";
 
 import { ceremonyConfig } from "../ceremony.config";
+import {
+  validateTranscriptStructure,
+  type TranscriptReceipt as Receipt,
+  type TranscriptV2 as Transcript,
+} from "./ceremony-transcript";
 
 process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   if (
@@ -24,7 +28,7 @@ process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-interface Receipt {
+interface LocalReceipt {
   circuitId: string;
   participantId: string;
   contributionIndex: number;
@@ -34,32 +38,7 @@ interface Receipt {
   previousContributionHash: string | null;
   chainHash: string;
   timestamp: number;
-}
-
-interface LocalReceipt extends Receipt {
   clientHk?: string;
-}
-
-interface CircuitSummary {
-  circuitId: string;
-  totalContributions: number;
-  finalChainHash: string;
-  finalContributionHash: string;
-  finalZkeyHash: string;
-  finalZkeyPath: string;
-  verificationKey: Groth16VerificationKey;
-}
-
-interface Transcript {
-  ceremony: {
-    name: string;
-    beaconHash: string;
-    beaconSlot?: number;
-    beaconSource: string;
-    finalizedAt: number;
-  };
-  circuits: CircuitSummary[];
-  receipts: Receipt[];
 }
 
 const DEFAULT_BEACON_API_URL = "https://ethereum-beacon-api.publicnode.com";
@@ -188,7 +167,8 @@ async function verifyBeacon(transcript: Transcript): Promise<void> {
     return;
   }
 
-  const slot = transcript.ceremony.beaconSlot;
+  const slotMatch = transcript.beacon.source.match(/slot (\d+)/i);
+  const slot = slotMatch ? Number(slotMatch[1]) : null;
   if (!Number.isSafeInteger(slot) || (slot ?? 0) < 0) {
     throw new Error(
       "Transcript has no valid beaconSlot. Use --skip-beacon-check only for a deliberately user-supplied beacon.",
@@ -211,7 +191,7 @@ async function verifyBeacon(transcript: Transcript): Promise<void> {
   };
   const returnedSlot = Number(payload.data?.message?.slot);
   const reveal = payload.data?.message?.body?.randao_reveal?.toLowerCase();
-  if (returnedSlot !== slot || reveal !== transcript.ceremony.beaconHash.toLowerCase()) {
+  if (returnedSlot !== slot || reveal !== transcript.beacon.value.toLowerCase()) {
     throw new Error("Transcript beacon does not match the Ethereum beacon block.");
   }
   console.log("  Public beacon matches.\n");
@@ -239,9 +219,9 @@ Options:
     await readFile(transcriptPath, "utf8"),
   ) as Transcript;
 
-  if (transcript.ceremony?.name !== ceremonyConfig.name) {
+  if (transcript.ceremonyId !== ceremonyConfig.name) {
     throw new Error(
-      `Ceremony name mismatch: expected ${ceremonyConfig.name}, got ${transcript.ceremony?.name ?? "(missing)"}.`,
+      `Ceremony name mismatch: expected ${ceremonyConfig.name}, got ${transcript.ceremonyId ?? "(missing)"}.`,
     );
   }
   if (!Array.isArray(transcript.circuits) || transcript.circuits.length === 0) {
@@ -253,7 +233,7 @@ Options:
 
   console.log("=== Verify Ceremony Final Data ===\n");
   console.log(`Transcript: ${transcriptPath}`);
-  console.log(`Ceremony:   ${transcript.ceremony.name}`);
+  console.log(`Ceremony:   ${transcript.ceremonyId}`);
   console.log(`Circuits:   ${transcript.circuits.length}\n`);
 
   const localReceipts = await readLocalReceipts(flagValues("--receipt"));
@@ -264,6 +244,8 @@ Options:
   const configured = new Map(
     ceremonyConfig.circuits.map((circuit) => [circuit.id, circuit]),
   );
+  validateTranscriptStructure(transcript, new Set(configured.keys()));
+  console.log("Transcript v2 structure and canonical digest passed.\n");
   const seen = new Set<string>();
 
   for (const summary of transcript.circuits) {
@@ -276,10 +258,6 @@ Options:
     if (!circuit) {
       throw new Error(`Unknown circuit in transcript: ${summary.circuitId}.`);
     }
-    if (!Number.isSafeInteger(summary.totalContributions) || summary.totalContributions < 0) {
-      throw new Error(`Invalid contribution count for ${summary.circuitId}.`);
-    }
-
     const expectedRelativeZkeyPath =
       `public/finalize/${summary.circuitId}.final.zkey`;
     if (summary.finalZkeyPath.replaceAll("\\", "/") !== expectedRelativeZkeyPath) {
@@ -325,19 +303,16 @@ Options:
     const receipts = transcript.receipts
       .filter((receipt) => receipt.circuitId === summary.circuitId)
       .sort((a, b) => a.contributionIndex - b.contributionIndex);
-    if (receipts.length !== summary.totalContributions) {
+    if (receipts.length !== transcript.participantOrder.length + 1) {
       throw new Error(
-        `Receipt count mismatch for ${summary.circuitId}: expected ${summary.totalContributions}, got ${receipts.length}.`,
+        `Receipt count mismatch for ${summary.circuitId}.`,
       );
-    }
-    if (receipts.at(-1)?.chainHash !== summary.finalChainHash) {
-      throw new Error(`Final recorded chain hash mismatch for ${summary.circuitId}.`);
     }
 
     const mpc = await parseMpcParams(finalZkey, {
-      maxContributions: summary.totalContributions + 1,
+      maxContributions: receipts.length,
     });
-    if (mpc.contributions.length !== summary.totalContributions + 1) {
+    if (mpc.contributions.length !== receipts.length) {
       throw new Error(
         `Embedded contribution count mismatch for ${summary.circuitId}; expected participant contributions plus one beacon contribution.`,
       );
@@ -367,23 +342,16 @@ Options:
           `Local receipt is absent from the final transcript: ${local.circuitId} #${local.contributionIndex} (${local.participantId}).`,
         );
       }
-      const fields: Array<keyof Receipt> = [
-        "circuitId",
-        "participantId",
-        "contributionIndex",
-        "contributionHash",
-        "clientContributionHash",
-        "serverContributionHash",
-        "previousContributionHash",
-        "chainHash",
-        "timestamp",
-      ];
-      for (const field of fields) {
-        if (local[field] !== recorded[field]) {
-          throw new Error(
-            `Local receipt field ${field} does not match the final transcript for ${local.circuitId} #${local.contributionIndex}.`,
-          );
-        }
+      if (
+        local.contributionHash !== recorded.outputZkeyHash ||
+        local.serverContributionHash !== recorded.serverContributionHash ||
+        local.clientContributionHash !== recorded.clientContributionHash ||
+        local.previousContributionHash !== recorded.previousContributionHash ||
+        local.timestamp !== recorded.timestamp
+      ) {
+        throw new Error(
+          `Local receipt does not match the final transcript for ${local.circuitId} #${local.contributionIndex}.`,
+        );
       }
       if (
         mpc.contributions[local.contributionIndex - 1]?.hash() !==
@@ -400,7 +368,7 @@ Options:
       );
     }
     const beaconContribution = mpc.contributions.at(-1)?.hash();
-    if (beaconContribution !== summary.finalContributionHash) {
+    if (beaconContribution !== summary.beaconContributionHash) {
       throw new Error(`Beacon contribution hash mismatch for ${summary.circuitId}.`);
     }
     console.log("  Participant chain and beacon contribution match transcript.\n");

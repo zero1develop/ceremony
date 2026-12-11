@@ -16,6 +16,16 @@ import { getEndDateDeadlineMs } from "@/lib/ceremony-state";
 import { parseMpcParams } from "@/lib/mpc-params";
 import { getJson, listRange, setJson } from "@/lib/kv-store";
 import { ceremonyConfig } from "../ceremony.config";
+import {
+  TRANSCRIPT_VERSION,
+  beaconValueHash,
+  receiptChainHash,
+  transcriptDigest,
+  validateTranscriptStructure,
+  type BeaconMetadata,
+  type TranscriptReceipt,
+  type TranscriptV2,
+} from "./ceremony-transcript";
 
 // snarkjs/fastfile writes circuit data to temp files and does not always close
 // file handles explicitly. Node 25+ treats GC-collected handles as a hard
@@ -80,9 +90,14 @@ interface ContributionReceipt {
   // Server-recomputed Blake2b hash (snarkjs hashPubKey) of the contribution.
   // The finalize re-walk matches the final zkey's embedded hashes against this.
   serverContributionHash: string;
+  previousContributionHash: string | null;
   chainHash: string;
   timestamp: number;
 }
+
+const BEACON_ITERATIONS_EXP = 10;
+const ETHEREUM_BEACON_GENESIS_UNIX_SECONDS = 1_606_824_023;
+const ETHEREUM_SLOT_SECONDS = 12;
 
 const OUTPUT_DIR = path.resolve(process.cwd(), "public", "finalize");
 
@@ -265,6 +280,80 @@ async function downloadZkey(url: string): Promise<Uint8Array> {
 // check below compares like for like.
 function sha256hex(data: Uint8Array): string {
   return `0x${createHash("sha256").update(data).digest("hex")}`;
+}
+
+function beaconPublicationTimeMs(beacon: ResolvedBeacon): number {
+  if (beacon.slot === undefined) {
+    throw new Error(
+      "Transcript v2 requires an Ethereum beacon slot so its publication time can be verified. " +
+        "Finalize with --beacon-slot (or the configured committed slot), not --beacon/--random-beacon.",
+    );
+  }
+  return (
+    ETHEREUM_BEACON_GENESIS_UNIX_SECONDS +
+    beacon.slot * ETHEREUM_SLOT_SECONDS
+  ) * 1000;
+}
+
+function participantOrderForAllCircuits(
+  receipts: ContributionReceipt[],
+  circuitIds: string[],
+): string[] {
+  const orders = circuitIds.map((circuitId) =>
+    receipts
+      .filter((receipt) => receipt.circuitId === circuitId)
+      .sort((left, right) => left.contributionIndex - right.contributionIndex)
+      .map((receipt) => receipt.participantId),
+  );
+  const participantOrder = orders[0] ?? [];
+  if (participantOrder.length === 0) {
+    throw new Error("Transcript v2 requires at least one participant.");
+  }
+  if (new Set(participantOrder).size !== participantOrder.length) {
+    throw new Error("A participant appears more than once in the ceremony participant order.");
+  }
+  const expected = JSON.stringify(participantOrder);
+  for (let index = 0; index < orders.length; index++) {
+    if (JSON.stringify(orders[index]) !== expected) {
+      throw new Error(
+        `Circuit ${circuitIds[index]} does not have the same participant order as ${circuitIds[0]}. ` +
+          "A complete v2 transcript cannot be produced from a partial participant run.",
+      );
+    }
+  }
+  return participantOrder;
+}
+
+function projectParticipantReceipts(
+  receipts: ContributionReceipt[],
+  circuitId: string,
+  initialZkeyHash: string,
+): TranscriptReceipt[] {
+  let inputZkeyHash = initialZkeyHash;
+  return receipts
+    .filter((receipt) => receipt.circuitId === circuitId)
+    .sort((left, right) => left.contributionIndex - right.contributionIndex)
+    .map((receipt) => {
+      const projected: TranscriptReceipt = {
+        circuitId,
+        participantId: receipt.participantId,
+        contributionIndex: receipt.contributionIndex,
+        contributionType: "participant",
+        inputZkeyHash,
+        outputZkeyHash: receipt.contributionHash,
+        // In v2 this is the snarkjs hash embedded in section 10 of the zkey,
+        // not the SHA-256 download hash stored in the legacy field above.
+        contributionHash: receipt.serverContributionHash,
+        clientContributionHash: receipt.clientContributionHash,
+        serverContributionHash: receipt.serverContributionHash,
+        previousContributionHash: receipt.previousContributionHash,
+        chainHash: "",
+        timestamp: receipt.timestamp,
+      };
+      projected.chainHash = receiptChainHash(projected);
+      inputZkeyHash = receipt.contributionHash;
+      return projected;
+    });
 }
 
 // Format a manifest timestamp for an operator message. The manifest comes from
@@ -504,17 +593,32 @@ async function main() {
     );
 
     const beaconHex = beacon.hex;
+    const recordedReceipts = await listRange<ContributionReceipt>(
+      storage.receiptsPath,
+    );
+    const participantOrder = participantOrderForAllCircuits(
+      recordedReceipts,
+      circuitConfigs.map((circuit) => circuit.id),
+    );
+    const valuePublishedAt = beaconPublicationTimeMs(beacon);
+    if (manifest.startedAt >= valuePublishedAt) {
+      throw new Error(
+        "The selected beacon slot predates the public ceremony announcement/initialization. " +
+          "Choose a slot after all participant contributions.",
+      );
+    }
 
     await mkdir(OUTPUT_DIR, { recursive: true });
 
-    const circuitSummaries: Array<{
+    const circuitSummaries: TranscriptV2["circuits"] = [];
+    const participantTranscriptReceipts: TranscriptReceipt[] = [];
+    const beaconReceiptInputs: Array<{
       circuitId: string;
-      totalContributions: number;
-      finalChainHash: string;
-      finalContributionHash: string;
+      inputZkeyHash: string;
+      previousContributionHash: string;
+      contributionIndex: number;
+      contributionHash: string;
       finalZkeyHash: string;
-      finalZkeyPath: string;
-      verificationKey: Groth16VerificationKey;
     }> = [];
 
     for (const circuitConfig of circuitConfigs) {
@@ -586,15 +690,13 @@ async function main() {
       // receipts in KV, which that attacker cannot reach. Forging a chain that
       // still reproduces every recorded hash is a Blake2b second preimage.
       console.log(`  Re-walking the recorded contribution chain...`);
-      const recordedReceipts = (
-        await listRange<ContributionReceipt>(storage.receiptsPath)
-      )
+      const circuitRecordedReceipts = recordedReceipts
         .filter((r) => r.circuitId === circuitConfig.id)
         .sort((a, b) => a.contributionIndex - b.contributionIndex);
 
-      if (recordedReceipts.length !== state.totalContributions) {
+      if (circuitRecordedReceipts.length !== state.totalContributions) {
         throw new Error(
-          `Recorded receipts for ${circuitConfig.id} (${recordedReceipts.length}) ` +
+          `Recorded receipts for ${circuitConfig.id} (${circuitRecordedReceipts.length}) ` +
             `do not match the circuit's contribution count (${state.totalContributions}).`,
         );
       }
@@ -612,7 +714,7 @@ async function main() {
 
       for (let i = 0; i < embedded.contributions.length; i++) {
         const recomputed = embedded.contributions[i].hash();
-        const recorded = recordedReceipts[i].serverContributionHash;
+        const recorded = circuitRecordedReceipts[i].serverContributionHash;
         if (recomputed !== recorded) {
           throw new Error(
             `Contribution ${i + 1} of ${circuitConfig.id} does not match the ` +
@@ -624,7 +726,11 @@ async function main() {
       console.log(`  Recorded chain re-walk passed.`);
 
       console.log(`  Applying beacon...`);
-      const beaconResult = await applyBeacon(currentZkey, beaconHex);
+      const beaconResult = await applyBeacon(
+        currentZkey,
+        beaconHex,
+        BEACON_ITERATIONS_EXP,
+      );
       const finalZkey = beaconResult.zkey;
       console.log(
         `  Beacon contribution hash: ${beaconResult.contributionHash}`,
@@ -655,12 +761,27 @@ async function main() {
 
       circuitSummaries.push({
         circuitId: circuitConfig.id,
-        totalContributions: state.totalContributions,
-        finalChainHash: state.chainHash,
-        finalContributionHash: beaconResult.contributionHash,
+        initialZkeyHash: state.initialZkeyHash,
         finalZkeyHash: beaconResult.zkeyHash,
         finalZkeyPath: `public/finalize/${finalZkeyFile}`,
+        beaconContributionHash: beaconResult.contributionHash,
         verificationKey: vkey,
+      });
+
+      const projectedReceipts = projectParticipantReceipts(
+        circuitRecordedReceipts,
+        circuitConfig.id,
+        state.initialZkeyHash,
+      );
+      participantTranscriptReceipts.push(...projectedReceipts);
+      const lastReceipt = projectedReceipts.at(-1)!;
+      beaconReceiptInputs.push({
+        circuitId: circuitConfig.id,
+        inputZkeyHash: lastReceipt.outputZkeyHash,
+        previousContributionHash: lastReceipt.contributionHash,
+        contributionIndex: lastReceipt.contributionIndex + 1,
+        contributionHash: beaconResult.contributionHash,
+        finalZkeyHash: beaconResult.zkeyHash,
       });
 
       console.log();
@@ -668,23 +789,49 @@ async function main() {
 
     console.log("Generating transcript...");
     const finalizedAt = Date.now();
-    const receipts = await listRange<ContributionReceipt>(storage.receiptsPath);
-
-    const transcript = {
-      ceremony: {
-        name: manifest.ceremonyName,
-        targetContributions: manifest.targetContributions,
-        startedAt: manifest.startedAt,
-        endDate: manifest.endDate,
-        beaconHash: `0x${beaconHex}`,
-        beaconSource: beacon.source,
-        ...(beacon.slot !== undefined && { beaconSlot: beacon.slot }),
-        finalizedAt,
-        provenance: ceremonyConfig.provenance,
-      },
-      circuits: circuitSummaries,
-      receipts,
+    const beaconMetadata: BeaconMetadata = {
+      source: beacon.source,
+      value: `0x${beaconHex}`,
+      iterations: BEACON_ITERATIONS_EXP,
+      announcedAt: manifest.startedAt,
+      valuePublishedAt,
+      appliedAt: finalizedAt,
     };
+    const publishedBeaconValueHash = beaconValueHash(beaconMetadata);
+    const beaconReceipts = beaconReceiptInputs.map((input) => {
+      const receipt: TranscriptReceipt = {
+        circuitId: input.circuitId,
+        participantId: "beacon",
+        contributionIndex: input.contributionIndex,
+        contributionType: "beacon",
+        inputZkeyHash: input.inputZkeyHash,
+        outputZkeyHash: input.finalZkeyHash,
+        contributionHash: input.contributionHash,
+        clientContributionHash: null,
+        serverContributionHash: input.contributionHash,
+        previousContributionHash: input.previousContributionHash,
+        chainHash: "",
+        timestamp: finalizedAt,
+        beaconValueHash: publishedBeaconValueHash,
+      };
+      receipt.chainHash = receiptChainHash(receipt);
+      return receipt;
+    });
+
+    const transcript: TranscriptV2 = {
+      version: TRANSCRIPT_VERSION,
+      ceremonyId: manifest.ceremonyName,
+      participantOrder,
+      circuits: circuitSummaries,
+      receipts: [...participantTranscriptReceipts, ...beaconReceipts],
+      beacon: beaconMetadata,
+      transcriptDigest: "",
+    };
+    transcript.transcriptDigest = transcriptDigest(transcript);
+    validateTranscriptStructure(
+      transcript,
+      new Set(circuitConfigs.map((circuit) => circuit.id)),
+    );
 
     const transcriptPath = path.join(OUTPUT_DIR, "transcript.json");
     await writeFile(transcriptPath, JSON.stringify(transcript, null, 2));
