@@ -60,10 +60,12 @@ export interface QueueCircuitComplete {
 export type QueuePositionResult = QueuePosition | QueueCircuitComplete;
 
 export interface ReceiptResponse {
-  success: boolean;
   circuitId: string;
   participantId: string;
   contributionIndex: number;
+  contributionType: "participant";
+  inputZkeyHash: string;
+  outputZkeyHash: string;
   contributionHash: string;
   clientContributionHash: string | null;
   // Genuine contribution hash (h_k): the Blake2b that the chain folds over and

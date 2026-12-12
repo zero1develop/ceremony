@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
 
   if (
     hashRaw !== null &&
+    hashRaw.toLowerCase() !== receipt.outputZkeyHash.toLowerCase() &&
     hashRaw.toLowerCase() !== receipt.contributionHash.toLowerCase()
   ) {
     return NextResponse.json(
@@ -59,7 +60,6 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    success: true,
     ...receipt,
   });
 }

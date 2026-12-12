@@ -127,12 +127,14 @@ export default function CeremonyPage() {
           participantId?: string;
           contributionIndex?: number;
           contributionHash?: string;
+          outputZkeyHash?: string;
         }
       | Array<{
           circuitId?: string;
           participantId?: string;
           contributionIndex?: number;
           contributionHash?: string;
+          outputZkeyHash?: string;
         }>;
 
     const receiptList = Array.isArray(parsed) ? parsed : [parsed];
@@ -145,7 +147,7 @@ export default function CeremonyPage() {
         !receipt?.circuitId ||
         !receipt.participantId ||
         receipt.contributionIndex == null ||
-        !receipt.contributionHash
+        (!receipt.outputZkeyHash && !receipt.contributionHash)
       ) {
         throw new Error(config.copy.verify.invalidReceipt);
       }
@@ -166,11 +168,11 @@ export default function CeremonyPage() {
           circuitId: receipt.circuitId as string,
           participantId: receipt.participantId as string,
           contributionIndex: receipt.contributionIndex as number,
-          contributionHash: receipt.contributionHash as string,
+          contributionHash: (receipt.outputZkeyHash ?? receipt.contributionHash) as string,
         });
         if (
-          (receipt.contributionHash as string).toLowerCase() !==
-          stored.contributionHash.toLowerCase()
+          ((receipt.outputZkeyHash ?? receipt.contributionHash) as string).toLowerCase() !==
+          stored.outputZkeyHash.toLowerCase()
         ) {
           throw new Error(
             formatTemplate(config.copy.verify.hashMismatch, {

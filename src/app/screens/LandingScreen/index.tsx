@@ -65,7 +65,12 @@ export function LandingScreen({
   );
   const formatUtc = (value: string | number): string =>
     utcFormatter.format(new Date(value));
-  const beaconTime = formatUtc(config.provenance.beaconTime);
+  // The beacon commitment is a protocol parameter, so render one stable,
+  // unambiguous representation instead of a locale-dependent date order.
+  const beaconTime = new Date(config.provenance.beaconTime)
+    .toISOString()
+    .replace("T", " ")
+    .replace(".000Z", " UTC");
   const startTime = formatUtc(status?.startedAt ?? config.startDate ?? 0);
   const endTime = status?.endDate
     ? formatUtc(status.endDate)

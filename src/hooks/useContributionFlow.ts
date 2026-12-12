@@ -60,14 +60,7 @@ const QUEUE_HEARTBEAT_MS = 90_000;
 const CLAIM_PING_MS = 10_000;
 const CLAIM_MAX_PINGS = 4;
 
-// Server receipt plus the contributor's OWN h_k, computed client-side
-// (`result.contributionHash` from contribute(), not the server's
-// `serverContributionHash`). The downloadable receipt and optional GitHub Gist
-// retain this so the contributor can detect an operator recording a different
-// hash. See CompleteScreen.
-export interface ContributionReceiptWithClient extends ReceiptResponse {
-  clientHk: string;
-}
+export type ContributionReceiptWithClient = ReceiptResponse;
 
 export interface ContributionFlowState {
   circuitRuns: CircuitRunItem[];
@@ -397,15 +390,21 @@ export function useContributionFlow(options: {
         blobUrl,
         signal: controller.signal,
       });
-      if (receipt.contributionHash.toLowerCase() !== result.zkeyHash.toLowerCase()) {
+      if (receipt.outputZkeyHash.toLowerCase() !== result.zkeyHash.toLowerCase()) {
         throw new Error(
           "Receipt hash mismatch: the coordinator stored a different zkey than the client uploaded.",
         );
       }
 
-      // Attach the contributor's own h_k to the downloadable/Gist receipt
-      // (client-computed, not the server's serverContributionHash).
-      return { ...receipt, clientHk: result.contributionHash };
+      if (
+        receipt.clientContributionHash?.toLowerCase() !==
+        result.contributionHash.toLowerCase()
+      ) {
+        throw new Error(
+          "Receipt contribution hash mismatch: the coordinator recorded a different contribution hash.",
+        );
+      }
+      return receipt;
     },
     onSuccess: (receipt) => {
       const circuitId = receipt.circuitId;

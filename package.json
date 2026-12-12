@@ -11,6 +11,7 @@
     "reset:ceremony": "tsx scripts/reset-ceremony.ts",
     "reset:legacy-ceremony": "tsx scripts/reset-ceremony.ts --legacy",
     "finalize:ceremony": "node --max-old-space-size=8192 --import tsx scripts/finalize-ceremony.ts",
+    "finalize:ceremony:local": "node --max-old-space-size=8192 --import tsx scripts/finalize-ceremony.ts --local-only --force",
     "verify:ceremony": "node --max-old-space-size=8192 --import tsx scripts/verify-ceremony.ts",
     "test:bls-mpc": "node --max-old-space-size=8192 --import tsx scripts/test-bls-mpc.ts",
     "test": "vitest run"

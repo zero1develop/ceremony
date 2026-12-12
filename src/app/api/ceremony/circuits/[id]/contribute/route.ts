@@ -11,6 +11,7 @@ import { verifyRemote } from "@/lib/external-verifier";
 import { loadPtau } from "@/lib/ptau-loader";
 import { parseMpcParams, type MpcParams } from "@/lib/mpc-params";
 import { getParticipant } from "@/lib/participant-auth";
+import { createV2Receipt } from "@/lib/receipt-v2";
 import {
   computeChainHash,
   getCircuitState,
@@ -360,8 +361,7 @@ export async function POST(
 
   const clientHash =
     typeof rawClientHash === "string" &&
-    rawClientHash.length <= 256 &&
-    /^0x[0-9a-fA-F]+$/.test(rawClientHash)
+    /^0x[0-9a-fA-F]{128}$/.test(rawClientHash)
       ? rawClientHash
       : null;
 
@@ -718,9 +718,24 @@ export async function POST(
         return gate.response;
       }
       const { serverContributionHash } = gate;
+      if (
+        clientHash !== null &&
+        clientHash.toLowerCase() !== serverContributionHash.toLowerCase()
+      ) {
+        await deleteBinary(contribution.storedUrl).catch(() => {});
+        return NextResponse.json(
+          {
+            error:
+              "Client contribution hash does not match the hash embedded in the contributed zkey.",
+          },
+          { status: 400 },
+        );
+      }
 
       const hadPriorContribution = circuit.totalContributions > 0;
       const previousZkeyUrl = circuit.currentZkeyUrl;
+      const inputZkeyHash =
+        circuit.latestContributionHash ?? circuit.initialZkeyHash;
       const contributionIndex = circuit.totalContributions + 1;
       // h_{k-1}: the head this contribution builds on, captured before the head
       // advances below. null for the first contribution (built on genesis). Goes
@@ -778,17 +793,19 @@ export async function POST(
       // new head count, and this is the hash the next submission must link to.
       circuit.headContributionHash = serverContributionHash;
 
-      const receipt: ContributionReceipt = {
+      const receipt: ContributionReceipt = createV2Receipt({
         circuitId: id,
         participantId,
         contributionIndex,
-        contributionHash: contribution.computedHash,
+        contributionType: "participant",
+        inputZkeyHash,
+        outputZkeyHash: contribution.computedHash,
+        contributionHash: serverContributionHash,
         clientContributionHash: clientHash,
         serverContributionHash,
         previousContributionHash,
-        chainHash,
         timestamp,
-      };
+      });
 
       const committed = await writeContribution({
         lockKey,
@@ -831,7 +848,6 @@ export async function POST(
       await deleteKey(noShowKey(config, id, participantId)).catch(() => {});
 
       return NextResponse.json({
-        success: true,
         ...receipt,
       });
     } finally {

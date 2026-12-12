@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -85,6 +85,9 @@ interface ContributionReceipt {
   circuitId: string;
   participantId: string;
   contributionIndex: number;
+  contributionType: "participant";
+  inputZkeyHash: string;
+  outputZkeyHash: string;
   contributionHash: string;
   clientContributionHash: string | null;
   // Server-recomputed Blake2b hash (snarkjs hashPubKey) of the contribution.
@@ -99,7 +102,7 @@ const BEACON_ITERATIONS_EXP = 10;
 const ETHEREUM_BEACON_GENESIS_UNIX_SECONDS = 1_606_824_023;
 const ETHEREUM_SLOT_SECONDS = 12;
 
-const OUTPUT_DIR = path.resolve(process.cwd(), "public", "finalize");
+const PUBLISHED_OUTPUT_RELATIVE_DIR = "public/finalize";
 
 interface ResolvedBeacon {
   hex: string;
@@ -195,6 +198,7 @@ async function fetchRandaoReveal(
 // that would fetch a fresh one.
 async function resolveBeacon(
   persisted: ResolvedBeacon | null,
+  useRecentSlotByDefault = false,
 ): Promise<ResolvedBeacon> {
   const explicitHex = parseBeaconFlag();
   if (explicitHex) {
@@ -225,6 +229,26 @@ async function resolveBeacon(
     return {
       hex: randomBytes(32).toString("hex"),
       source: "random (crypto.randomBytes) -- not publicly verifiable",
+    };
+  }
+
+  if (useRecentSlotByDefault) {
+    const targetUnixSeconds = Math.floor(Date.now() / 1000) - 60;
+    const recentSlot = Math.floor(
+      (targetUnixSeconds - ETHEREUM_BEACON_GENESIS_UNIX_SECONDS) /
+        ETHEREUM_SLOT_SECONDS,
+    );
+    if (recentSlot <= 0) {
+      throw new Error("Unable to calculate a valid recent Ethereum beacon slot.");
+    }
+    console.log(
+      `No --beacon-slot supplied; resolving the slot from approximately one minute ago (${recentSlot})...`,
+    );
+    const { hex, slot } = await fetchRandaoReveal(String(recentSlot));
+    return {
+      hex,
+      source: `RANDAO reveal from Ethereum beacon chain slot ${slot} (automatic one-minute lookback)`,
+      slot,
     };
   }
 
@@ -324,38 +348,6 @@ function participantOrderForAllCircuits(
   return participantOrder;
 }
 
-function projectParticipantReceipts(
-  receipts: ContributionReceipt[],
-  circuitId: string,
-  initialZkeyHash: string,
-): TranscriptReceipt[] {
-  let inputZkeyHash = initialZkeyHash;
-  return receipts
-    .filter((receipt) => receipt.circuitId === circuitId)
-    .sort((left, right) => left.contributionIndex - right.contributionIndex)
-    .map((receipt) => {
-      const projected: TranscriptReceipt = {
-        circuitId,
-        participantId: receipt.participantId,
-        contributionIndex: receipt.contributionIndex,
-        contributionType: "participant",
-        inputZkeyHash,
-        outputZkeyHash: receipt.contributionHash,
-        // In v2 this is the snarkjs hash embedded in section 10 of the zkey,
-        // not the SHA-256 download hash stored in the legacy field above.
-        contributionHash: receipt.serverContributionHash,
-        clientContributionHash: receipt.clientContributionHash,
-        serverContributionHash: receipt.serverContributionHash,
-        previousContributionHash: receipt.previousContributionHash,
-        chainHash: "",
-        timestamp: receipt.timestamp,
-      };
-      projected.chainHash = receiptChainHash(projected);
-      inputZkeyHash = receipt.contributionHash;
-      return projected;
-    });
-}
-
 // Format a manifest timestamp for an operator message. The manifest comes from
 // KV JSON with no runtime validation, so a corrupted or hand-edited value must
 // not throw here and hide the message it is part of. A finite number can still
@@ -425,6 +417,10 @@ async function sealCeremony(
 async function main() {
   loadEnvConfig(process.cwd(), true);
 
+  const localOnly = process.argv.includes("--local-only");
+  const outputRelativeDir = PUBLISHED_OUTPUT_RELATIVE_DIR;
+  const outputDir = path.resolve(process.cwd(), outputRelativeDir);
+
   if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
     throw new Error(
       "KV_REST_API_URL and KV_REST_API_TOKEN are required. Pull env vars from Vercel or set them in .env/.env.local.",
@@ -438,10 +434,15 @@ async function main() {
     throw new Error("Ceremony not initialized. Run init:ceremony first.");
   }
 
-  if (manifest.beaconApplied) {
+  if (manifest.beaconApplied && !localOnly) {
     throw new Error(
       "Ceremony already finalized. Beacon was applied on " +
         new Date(manifest.finalizedAt ?? 0).toISOString(),
+    );
+  }
+  if (manifest.beaconApplied && localOnly) {
+    console.warn(
+      "Local-only simulation is reading a ceremony already marked finalized; server state will not be changed.\n",
     );
   }
 
@@ -530,7 +531,7 @@ async function main() {
   // (finalizingAt set). The seal never expires, so this also catches a run that
   // crashed earlier. --force takes over the seal (writes a fresh finalizeId
   // below) and resumes; reset:ceremony is the other recovery path.
-  if (!force && manifest.finalizingAt !== undefined) {
+  if (!localOnly && !force && manifest.finalizingAt !== undefined) {
     throw new Error(
       "Finalization is already in progress or was interrupted (sealed " +
         formatSealTime(manifest.finalizingAt) +
@@ -550,7 +551,10 @@ async function main() {
         slot: manifest.beaconSlot,
       }
     : null;
-  const beacon = await resolveBeacon(persistedBeacon);
+  const beacon = await resolveBeacon(
+    localOnly ? null : persistedBeacon,
+    localOnly,
+  );
 
   console.log(`Beacon source: ${beacon.source}`);
   if (beacon.slot !== undefined) {
@@ -559,13 +563,17 @@ async function main() {
   console.log(`Beacon value:  0x${beacon.hex}`);
   console.log();
 
-  // Seal before snapshotting the circuit states inside the try: the re-read
-  // there then catches any contribution that landed just before the seal.
-  const { finalizeId } = await sealCeremony(
-    storage.manifestPath,
-    manifest,
-    beacon,
-  );
+  // A production run seals the server before taking its final snapshot. The
+  // local-only command deliberately performs no writes: it is a read-only
+  // simulation over the current Redis/R2 snapshot and publishes only to disk.
+  const finalizeId = localOnly
+    ? null
+    : (await sealCeremony(storage.manifestPath, manifest, beacon)).finalizeId;
+  if (localOnly) {
+    console.log(
+      `Local-only mode: Redis and R2 are read-only; artifacts will be written to ${outputRelativeDir}.\n`,
+    );
+  }
 
   // Reopen if this run fails before finalizing. Clear the seal only while it is
   // still ours and not yet permanent: bail if beaconApplied is set or finalizeId
@@ -573,6 +581,7 @@ async function main() {
   // a later finalize reuses it — the beacon stays locked across reopens and is
   // cleared only by reset:ceremony.
   const reopenCeremony = async () => {
+    if (localOnly || finalizeId === null) return;
     const latest =
       (await getJson<ManifestState>(storage.manifestPath)) ?? manifest;
     if (latest.beaconApplied || latest.finalizeId !== finalizeId) return;
@@ -608,7 +617,13 @@ async function main() {
       );
     }
 
-    await mkdir(OUTPUT_DIR, { recursive: true });
+    if (localOnly) {
+      // Local finalization owns this generated output directory. Remove every
+      // prior artifact first so files from an older circuit set cannot be
+      // mistaken for part of the new result.
+      await rm(outputDir, { recursive: true, force: true });
+    }
+    await mkdir(outputDir, { recursive: true });
 
     const circuitSummaries: TranscriptV2["circuits"] = [];
     const participantTranscriptReceipts: TranscriptReceipt[] = [];
@@ -750,14 +765,14 @@ async function main() {
       const vkey = await exportVerificationKey(finalZkey);
 
       const vkeyFile = `${circuitConfig.id}.vkey.json`;
-      const vkeyPath = path.join(OUTPUT_DIR, vkeyFile);
+      const vkeyPath = path.join(outputDir, vkeyFile);
       await writeFile(vkeyPath, JSON.stringify(vkey, null, 2));
-      console.log(`  Saved verification key to public/finalize/${vkeyFile}`);
+      console.log(`  Saved verification key to ${outputRelativeDir}/${vkeyFile}`);
 
       const finalZkeyFile = `${circuitConfig.id}.final.zkey`;
-      const finalZkeyPath = path.join(OUTPUT_DIR, finalZkeyFile);
+      const finalZkeyPath = path.join(outputDir, finalZkeyFile);
       await writeFile(finalZkeyPath, Buffer.from(finalZkey));
-      console.log(`  Saved finalized zkey to public/finalize/${finalZkeyFile}`);
+      console.log(`  Saved finalized zkey to ${outputRelativeDir}/${finalZkeyFile}`);
 
       circuitSummaries.push({
         circuitId: circuitConfig.id,
@@ -768,13 +783,8 @@ async function main() {
         verificationKey: vkey,
       });
 
-      const projectedReceipts = projectParticipantReceipts(
-        circuitRecordedReceipts,
-        circuitConfig.id,
-        state.initialZkeyHash,
-      );
-      participantTranscriptReceipts.push(...projectedReceipts);
-      const lastReceipt = projectedReceipts.at(-1)!;
+      participantTranscriptReceipts.push(...circuitRecordedReceipts);
+      const lastReceipt = circuitRecordedReceipts.at(-1)!;
       beaconReceiptInputs.push({
         circuitId: circuitConfig.id,
         inputZkeyHash: lastReceipt.outputZkeyHash,
@@ -833,9 +843,9 @@ async function main() {
       new Set(circuitConfigs.map((circuit) => circuit.id)),
     );
 
-    const transcriptPath = path.join(OUTPUT_DIR, "transcript.json");
+    const transcriptPath = path.join(outputDir, "transcript.json");
     await writeFile(transcriptPath, JSON.stringify(transcript, null, 2));
-    console.log(`Transcript saved to public/finalize/transcript.json`);
+    console.log(`Transcript saved to ${outputRelativeDir}/transcript.json`);
 
     // Permanent seal. Written last, after every artifact, so a mid-run failure
     // leaves the ceremony unsealed for the catch to reopen. Re-read and confirm
@@ -844,31 +854,40 @@ async function main() {
     // atomic — a takeover landing between this check and the write below can
     // still be clobbered. Acceptable under the no-concurrent-finalization rule
     // documented at the start guard; recover with reset:ceremony.
-    const latestManifest =
-      (await getJson<ManifestState>(storage.manifestPath)) ?? manifest;
-    if (latestManifest.finalizeId !== finalizeId) {
-      throw new Error(
-        "Finalization seal was taken over by another run (--force). " +
-          "Aborting this run without publishing its results.",
-      );
+    if (!localOnly) {
+      const latestManifest =
+        (await getJson<ManifestState>(storage.manifestPath)) ?? manifest;
+      if (latestManifest.finalizeId !== finalizeId) {
+        throw new Error(
+          "Finalization seal was taken over by another run (--force). " +
+            "Aborting this run without publishing its results.",
+        );
+      }
+      const finalized = {
+        ...latestManifest,
+        beaconApplied: true,
+        finalizedAt,
+      };
+      delete finalized.finalizingAt;
+      delete finalized.finalizeId;
+      await setJson(storage.manifestPath, finalized);
     }
-    const finalized = {
-      ...latestManifest,
-      beaconApplied: true,
-      finalizedAt,
-    };
-    delete finalized.finalizingAt;
-    delete finalized.finalizeId;
-    await setJson(storage.manifestPath, finalized);
 
     console.log();
-    console.log("=== Ceremony finalized ===");
+    console.log(
+      localOnly
+        ? "=== Local ceremony simulation completed ==="
+        : "=== Ceremony finalized ===",
+    );
     console.log(`  Beacon:  0x${beaconHex}`);
     console.log(`  Circuits finalized: ${circuitSummaries.length}`);
     console.log(`  Total contributions: ${totalContributions}`);
-    console.log(`  Transcript: public/finalize/transcript.json`);
-    console.log(`  Verification keys: public/finalize/*.vkey.json`);
-    console.log(`  Finalized zkeys:   public/finalize/*.final.zkey`);
+    console.log(`  Transcript: ${outputRelativeDir}/transcript.json`);
+    console.log(`  Verification keys: ${outputRelativeDir}/*.vkey.json`);
+    console.log(`  Finalized zkeys:   ${outputRelativeDir}/*.final.zkey`);
+    if (localOnly) {
+      console.log("  Server state: unchanged (Redis/R2 read-only)");
+    }
   } catch (error) {
     // Reopen on transient failure so the ceremony does not freeze, then rethrow.
     // reopenCeremony no-ops once the seal is permanent or owned by another run.

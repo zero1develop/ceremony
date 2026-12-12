@@ -25,12 +25,16 @@ export interface ContributionReceipt {
   circuitId: string;
   participantId: string;
   contributionIndex: number;
+  contributionType: "participant";
+  inputZkeyHash: string;
+  outputZkeyHash: string;
+  // Genuine snarkjs contribution hash (h_k), re-derived from section 10 of
+  // the contributed zkey during finalization.
   contributionHash: string;
   clientContributionHash: string | null;
   // Server-recomputed Blake2b hash (snarkjs hashPubKey) of the contribution.
-  // Distinct from contributionHash (SHA-256 of the bytes) and the untrusted
-  // clientContributionHash. finalize re-walks the final zkey and checks this
-  // sequence to prove the embedded chain is the one that was recorded.
+  // Kept explicitly in the v2 schema even though participant contributionHash
+  // has the same value. finalize re-walks this sequence against the final zkey.
   serverContributionHash: string;
   // h_{k-1}: the head hash this contribution extended; null for the first
   // contribution. Lets the contributor's attestation name its predecessor.
