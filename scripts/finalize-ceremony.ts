@@ -14,7 +14,7 @@ import {
 
 import { getEndDateDeadlineMs } from "@/lib/ceremony-state";
 import { parseMpcParams } from "@/lib/mpc-params";
-import { getJson, listRange, setJson } from "@/lib/kv-store";
+import { getJson, listRangeBatched, setJson } from "@/lib/kv-store";
 import { ceremonyConfig } from "../ceremony.config";
 import {
   TRANSCRIPT_VERSION,
@@ -602,7 +602,7 @@ async function main() {
     );
 
     const beaconHex = beacon.hex;
-    const recordedReceipts = await listRange<ContributionReceipt>(
+    const recordedReceipts = await listRangeBatched<ContributionReceipt>(
       storage.receiptsPath,
     );
     const participantOrder = participantOrderForAllCircuits(

@@ -24,7 +24,7 @@ async function del(urls: string[], _options?: { token?: string }) {
 import {
   deleteKeys,
   getJson,
-  listRange,
+  listRangeBatched,
   scanKeys,
   setMembers,
 } from "@/lib/kv-store";
@@ -144,7 +144,9 @@ async function backup(
       `${storage.circuitStatePrefix}:${c.id}`,
     );
   }
-  const receipts = await listRange<ContributionReceipt>(storage.receiptsPath);
+  const receipts = await listRangeBatched<ContributionReceipt>(
+    storage.receiptsPath,
+  );
   const participants = await setMembers(storage.participantsIndexPath);
 
   await writeFile(

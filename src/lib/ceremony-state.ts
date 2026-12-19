@@ -12,7 +12,7 @@ import {
 import {
   getJson,
   getJsonMany,
-  listRange,
+  listRangeBatched,
   setIsMember,
   setMembers,
 } from "./kv-store";
@@ -184,7 +184,9 @@ export async function getAllCircuitStates(): Promise<CircuitState[]> {
 
 export async function getReceipts(): Promise<ContributionReceipt[]> {
   const config = getCeremonyConfig();
-  return await listRange<ContributionReceipt>(config.storage.receiptsPath);
+  return await listRangeBatched<ContributionReceipt>(
+    config.storage.receiptsPath,
+  );
 }
 
 export async function getParticipantContributedCircuitIds(

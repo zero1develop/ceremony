@@ -89,6 +89,30 @@ export async function listRange<T>(key: string): Promise<T[]> {
   return await redis().lrange<T>(key, 0, -1);
 }
 
+/**
+ * Read a Redis list in bounded chunks. Upstash limits a single response to
+ * 10 MB, so callers that need the complete list must not use listRange() for
+ * unbounded, growing lists such as the ceremony receipt log.
+ */
+export async function listRangeBatched<T>(
+  key: string,
+  batchSize = 100,
+): Promise<T[]> {
+  if (!Number.isInteger(batchSize) || batchSize <= 0) {
+    throw new Error("batchSize must be a positive integer");
+  }
+
+  const result: T[] = [];
+  let start = 0;
+  while (true) {
+    const batch = await redis().lrange<T>(key, start, start + batchSize - 1);
+    result.push(...batch);
+    if (batch.length < batchSize) break;
+    start += batch.length;
+  }
+  return result;
+}
+
 export async function setIsMember(
   key: string,
   member: string,
