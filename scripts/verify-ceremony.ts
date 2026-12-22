@@ -303,7 +303,10 @@ Options:
     const receipts = transcript.receipts
       .filter((receipt) => receipt.circuitId === summary.circuitId)
       .sort((a, b) => a.contributionIndex - b.contributionIndex);
-    if (receipts.length !== transcript.participantOrder.length + 1) {
+    const participantOrder = transcript.version >= 3
+      ? transcript.participantOrderByCircuit?.[summary.circuitId]
+      : transcript.participantOrder;
+    if (!participantOrder || receipts.length !== participantOrder.length + 1) {
       throw new Error(
         `Receipt count mismatch for ${summary.circuitId}.`,
       );

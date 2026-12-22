@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -108,6 +108,58 @@ interface ResolvedBeacon {
   hex: string;
   source: string;
   slot?: number;
+}
+
+interface BeaconReceiptInput {
+  circuitId: string;
+  inputZkeyHash: string;
+  previousContributionHash: string;
+  contributionIndex: number;
+  contributionHash: string;
+  finalZkeyHash: string;
+}
+
+interface LocalFinalizeCheckpoint {
+  version: 1;
+  ceremonyName: string;
+  snapshotHash: string;
+  beacon: ResolvedBeacon;
+  circuits: TranscriptV2["circuits"];
+  beaconReceiptInputs: BeaconReceiptInput[];
+}
+
+async function readLocalCheckpoint(
+  checkpointPath: string,
+): Promise<LocalFinalizeCheckpoint | null> {
+  try {
+    const parsed = JSON.parse(
+      await readFile(checkpointPath, "utf8"),
+    ) as LocalFinalizeCheckpoint;
+    return parsed.version === 1 ? parsed : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    console.warn("Ignoring unreadable local finalize checkpoint.");
+    return null;
+  }
+}
+
+async function reusableLocalCircuit(
+  outputDir: string,
+  summary: TranscriptV2["circuits"][number],
+): Promise<boolean> {
+  try {
+    const [zkey, vkeyText] = await Promise.all([
+      readFile(path.join(outputDir, `${summary.circuitId}.final.zkey`)),
+      readFile(path.join(outputDir, `${summary.circuitId}.vkey.json`), "utf8"),
+    ]);
+    return (
+      sha256hex(zkey) === summary.finalZkeyHash &&
+      JSON.stringify(JSON.parse(vkeyText)) ===
+        JSON.stringify(summary.verificationKey)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function parseBeaconFlag(): string | null {
@@ -292,12 +344,97 @@ async function readArtifact(relativePath: string): Promise<Uint8Array> {
   }
 }
 
-async function downloadZkey(url: string): Promise<Uint8Array> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to download zkey from ${url}: ${response.status}`);
+const DOWNLOAD_ATTEMPTS = 3;
+const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
+
+function formatMib(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+async function downloadZkey(url: string, label: string): Promise<Uint8Array> {
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    const controller = new AbortController();
+    let idleTimer: NodeJS.Timeout | undefined;
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(
+        () => controller.abort(new Error("download made no progress for 60 seconds")),
+        DOWNLOAD_IDLE_TIMEOUT_MS,
+      );
+    };
+
+    try {
+      resetIdleTimer();
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} ${response.statusText}`);
+      }
+      if (!response.body) {
+        throw new Error("response body is empty");
+      }
+
+      const contentLength = Number(response.headers.get("content-length")) || 0;
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let downloaded = 0;
+      let lastPrintedAt = 0;
+      const startedAt = Date.now();
+
+      const printProgress = (complete = false) => {
+        const now = Date.now();
+        if (!complete && now - lastPrintedAt < 1_000) return;
+        lastPrintedAt = now;
+        const elapsedSeconds = Math.max((now - startedAt) / 1_000, 0.001);
+        const speed = downloaded / elapsedSeconds;
+        const size = contentLength
+          ? `${formatMib(downloaded)} / ${formatMib(contentLength)} (${Math.min(100, (downloaded / contentLength) * 100).toFixed(1)}%)`
+          : formatMib(downloaded);
+        process.stdout.write(
+          `\r  ${label}: ${size}, ${formatMib(speed)}/s${complete ? "\n" : ""}`,
+        );
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        resetIdleTimer();
+        chunks.push(value);
+        downloaded += value.byteLength;
+        printProgress();
+      }
+      printProgress(true);
+
+      if (contentLength && downloaded !== contentLength) {
+        throw new Error(
+          `incomplete response: expected ${contentLength} bytes, received ${downloaded}`,
+        );
+      }
+
+      const result = new Uint8Array(downloaded);
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return result;
+    } catch (error) {
+      lastError = error;
+      process.stdout.write("\n");
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt < DOWNLOAD_ATTEMPTS) {
+        console.warn(
+          `  ${label} failed (${message}); retrying (${attempt + 1}/${DOWNLOAD_ATTEMPTS})...`,
+        );
+      }
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer);
+    }
   }
-  return new Uint8Array(await response.arrayBuffer());
+
+  const message = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`Failed to download ${label} after ${DOWNLOAD_ATTEMPTS} attempts: ${message}`);
 }
 
 // Must match how init-ceremony records the genesis hash, so the integrity
@@ -309,7 +446,7 @@ function sha256hex(data: Uint8Array): string {
 function beaconPublicationTimeMs(beacon: ResolvedBeacon): number {
   if (beacon.slot === undefined) {
     throw new Error(
-      "Transcript v2 requires an Ethereum beacon slot so its publication time can be verified. " +
+      "The transcript requires an Ethereum beacon slot so its publication time can be verified. " +
         "Finalize with --beacon-slot (or the configured committed slot), not --beacon/--random-beacon.",
     );
   }
@@ -330,19 +467,14 @@ function participantOrderForAllCircuits(
       .map((receipt) => receipt.participantId),
   );
   const participantOrder = orders[0] ?? [];
-  if (participantOrder.length === 0) {
-    throw new Error("Transcript v2 requires at least one participant.");
-  }
+  if (participantOrder.length === 0) throw new Error("Transcript v2 requires at least one participant.");
   if (new Set(participantOrder).size !== participantOrder.length) {
     throw new Error("A participant appears more than once in the ceremony participant order.");
   }
   const expected = JSON.stringify(participantOrder);
   for (let index = 0; index < orders.length; index++) {
     if (JSON.stringify(orders[index]) !== expected) {
-      throw new Error(
-        `Circuit ${circuitIds[index]} does not have the same participant order as ${circuitIds[0]}. ` +
-          "A complete v2 transcript cannot be produced from a partial participant run.",
-      );
+      throw new Error(`Circuit ${circuitIds[index]} does not have the same participant order as ${circuitIds[0]}. A complete v2 transcript cannot be produced from a partial participant run.`);
     }
   }
   return participantOrder;
@@ -420,6 +552,13 @@ async function main() {
   const localOnly = process.argv.includes("--local-only");
   const outputRelativeDir = PUBLISHED_OUTPUT_RELATIVE_DIR;
   const outputDir = path.resolve(process.cwd(), outputRelativeDir);
+  const checkpointPath = path.join(
+    outputDir,
+    ".local-finalize-checkpoint.json",
+  );
+  const existingLocalCheckpoint = localOnly
+    ? await readLocalCheckpoint(checkpointPath)
+    : null;
 
   if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
     throw new Error(
@@ -552,8 +691,8 @@ async function main() {
       }
     : null;
   const beacon = await resolveBeacon(
-    localOnly ? null : persistedBeacon,
-    localOnly,
+    localOnly ? (existingLocalCheckpoint?.beacon ?? null) : persistedBeacon,
+    localOnly && existingLocalCheckpoint === null,
   );
 
   console.log(`Beacon source: ${beacon.source}`);
@@ -605,10 +744,12 @@ async function main() {
     const recordedReceipts = await listRangeBatched<ContributionReceipt>(
       storage.receiptsPath,
     );
-    const participantOrder = participantOrderForAllCircuits(
-      recordedReceipts,
-      circuitConfigs.map((circuit) => circuit.id),
-    );
+    const participantOrder = localOnly
+      ? null
+      : participantOrderForAllCircuits(
+          recordedReceipts,
+          circuitConfigs.map((circuit) => circuit.id),
+        );
     const valuePublishedAt = beaconPublicationTimeMs(beacon);
     if (manifest.startedAt >= valuePublishedAt) {
       throw new Error(
@@ -617,24 +758,62 @@ async function main() {
       );
     }
 
-    if (localOnly) {
-      // Local finalization owns this generated output directory. Remove every
-      // prior artifact first so files from an older circuit set cannot be
-      // mistaken for part of the new result.
-      await rm(outputDir, { recursive: true, force: true });
-    }
     await mkdir(outputDir, { recursive: true });
 
-    const circuitSummaries: TranscriptV2["circuits"] = [];
-    const participantTranscriptReceipts: TranscriptReceipt[] = [];
-    const beaconReceiptInputs: Array<{
-      circuitId: string;
-      inputZkeyHash: string;
-      previousContributionHash: string;
-      contributionIndex: number;
-      contributionHash: string;
-      finalZkeyHash: string;
-    }> = [];
+    const snapshotHash = sha256hex(
+      Buffer.from(
+        JSON.stringify({
+          ceremonyName: manifest.ceremonyName,
+          circuits: circuitStates.map((state) => ({
+            id: state.id,
+            totalContributions: state.totalContributions,
+            latestContributionHash: state.latestContributionHash,
+            initialZkeyHash: state.initialZkeyHash,
+            chainHash: state.chainHash,
+            currentZkeyUrl: state.currentZkeyUrl,
+          })),
+          receipts: recordedReceipts,
+        }),
+      ),
+    );
+    const checkpointMatches =
+      localOnly &&
+      existingLocalCheckpoint?.ceremonyName === manifest.ceremonyName &&
+      existingLocalCheckpoint.snapshotHash === snapshotHash &&
+      existingLocalCheckpoint.beacon.hex === beacon.hex &&
+      existingLocalCheckpoint.beacon.slot === beacon.slot;
+    const circuitSummaries: TranscriptV2["circuits"] = checkpointMatches
+      ? [...existingLocalCheckpoint.circuits]
+      : [];
+    const participantTranscriptReceipts: TranscriptReceipt[] = [
+      ...recordedReceipts,
+    ];
+    const beaconReceiptInputs: BeaconReceiptInput[] = checkpointMatches
+      ? [...existingLocalCheckpoint.beaconReceiptInputs]
+      : [];
+
+    const saveLocalCheckpoint = async () => {
+      if (!localOnly) return;
+      const checkpoint: LocalFinalizeCheckpoint = {
+        version: 1,
+        ceremonyName: manifest.ceremonyName,
+        snapshotHash,
+        beacon,
+        circuits: circuitSummaries,
+        beaconReceiptInputs,
+      };
+      await writeFile(checkpointPath, JSON.stringify(checkpoint, null, 2));
+    };
+
+    if (checkpointMatches && circuitSummaries.length > 0) {
+      console.log(
+        `Resuming local finalization from checkpoint (${circuitSummaries.length} circuit(s) recorded).\n`,
+      );
+    } else if (localOnly && existingLocalCheckpoint) {
+      console.log(
+        "Local checkpoint does not match the beacon or current online snapshot; starting a fresh local pass.\n",
+      );
+    }
 
     for (const circuitConfig of circuitConfigs) {
       const state = circuitStates.find((s) => s.id === circuitConfig.id)!;
@@ -646,12 +825,35 @@ async function main() {
         continue;
       }
 
+      const completedIndex = circuitSummaries.findIndex(
+        (summary) => summary.circuitId === circuitConfig.id,
+      );
+      if (
+        completedIndex !== -1 &&
+        (await reusableLocalCircuit(outputDir, circuitSummaries[completedIndex]!))
+      ) {
+        console.log(
+          `[${circuitConfig.id}] Reusing verified local finalization artifacts.`,
+        );
+        continue;
+      }
+      if (completedIndex !== -1) {
+        circuitSummaries.splice(completedIndex, 1);
+        const inputIndex = beaconReceiptInputs.findIndex(
+          (input) => input.circuitId === circuitConfig.id,
+        );
+        if (inputIndex !== -1) beaconReceiptInputs.splice(inputIndex, 1);
+      }
+
       console.log(
         `[${circuitConfig.id}] Finalizing (${state.totalContributions} contributions)...`,
       );
 
       console.log(`  Downloading current zkey...`);
-      const currentZkey = await downloadZkey(state.currentZkeyUrl);
+      const currentZkey = await downloadZkey(
+        state.currentZkeyUrl,
+        `${circuitConfig.id} current zkey`,
+      );
 
       console.log(`  Loading circuit artifacts for verification...`);
       const r1cs = await readArtifact(circuitConfig.artifacts.r1csPath);
@@ -669,7 +871,10 @@ async function main() {
       }
 
       console.log(`  Downloading pinned genesis zkey...`);
-      const genesisZkey = await downloadZkey(state.initialZkeyUrl);
+      const genesisZkey = await downloadZkey(
+        state.initialZkeyUrl,
+        `${circuitConfig.id} genesis zkey`,
+      );
 
       // The chain is only as trustworthy as the genesis we root it in. Confirm
       // the downloaded genesis still matches the hash pinned at init, so a
@@ -783,7 +988,6 @@ async function main() {
         verificationKey: vkey,
       });
 
-      participantTranscriptReceipts.push(...circuitRecordedReceipts);
       const lastReceipt = circuitRecordedReceipts.at(-1)!;
       beaconReceiptInputs.push({
         circuitId: circuitConfig.id,
@@ -793,6 +997,9 @@ async function main() {
         contributionHash: beaconResult.contributionHash,
         finalZkeyHash: beaconResult.zkeyHash,
       });
+
+      await saveLocalCheckpoint();
+      if (typeof global.gc === "function") global.gc();
 
       console.log();
     }
@@ -828,24 +1035,91 @@ async function main() {
       return receipt;
     });
 
-    const transcript: TranscriptV2 = {
-      version: TRANSCRIPT_VERSION,
-      ceremonyId: manifest.ceremonyName,
-      participantOrder,
-      circuits: circuitSummaries,
-      receipts: [...participantTranscriptReceipts, ...beaconReceipts],
-      beacon: beaconMetadata,
-      transcriptDigest: "",
-    };
-    transcript.transcriptDigest = transcriptDigest(transcript);
-    validateTranscriptStructure(
-      transcript,
-      new Set(circuitConfigs.map((circuit) => circuit.id)),
-    );
+    if (localOnly) {
+      const writtenTranscripts: string[] = [];
+      const participantOrderByCircuit: Record<string, string[]> = {};
+      for (const summary of circuitSummaries) {
+        const circuitParticipantOrder = recordedReceipts
+          .filter((receipt) => receipt.circuitId === summary.circuitId)
+          .sort((left, right) => left.contributionIndex - right.contributionIndex)
+          .map((receipt) => receipt.participantId);
+        if (circuitParticipantOrder.length === 0) {
+          throw new Error(`No participant receipts found for ${summary.circuitId}.`);
+        }
+        participantOrderByCircuit[summary.circuitId] = circuitParticipantOrder;
+        const circuitBeaconReceipt = beaconReceipts.find(
+          (receipt) => receipt.circuitId === summary.circuitId,
+        );
+        if (!circuitBeaconReceipt) {
+          throw new Error(`No local beacon receipt found for ${summary.circuitId}.`);
+        }
+        const transcript: TranscriptV2 = {
+          version: TRANSCRIPT_VERSION,
+          ceremonyId: manifest.ceremonyName,
+          participantOrder: circuitParticipantOrder,
+          circuits: [summary],
+          receipts: [
+            ...participantTranscriptReceipts.filter(
+              (receipt) => receipt.circuitId === summary.circuitId,
+            ),
+            circuitBeaconReceipt,
+          ],
+          beacon: beaconMetadata,
+          transcriptDigest: "",
+        };
+        transcript.transcriptDigest = transcriptDigest(transcript);
+        validateTranscriptStructure(transcript, new Set([summary.circuitId]));
+        const transcriptFile = `transcript.${summary.circuitId}.json`;
+        await writeFile(
+          path.join(outputDir, transcriptFile),
+          JSON.stringify(transcript, null, 2),
+        );
+        writtenTranscripts.push(transcriptFile);
+        console.log(`Transcript saved to ${outputRelativeDir}/${transcriptFile}`);
+      }
+      const aggregateTranscript: TranscriptV2 = {
+        version: 3,
+        ceremonyId: manifest.ceremonyName,
+        participantOrderByCircuit,
+        circuits: circuitSummaries,
+        receipts: [...participantTranscriptReceipts, ...beaconReceipts],
+        beacon: beaconMetadata,
+        transcriptDigest: "",
+      };
+      aggregateTranscript.transcriptDigest = transcriptDigest(aggregateTranscript);
+      validateTranscriptStructure(
+        aggregateTranscript,
+        new Set(circuitSummaries.map((circuit) => circuit.circuitId)),
+      );
+      await writeFile(
+        path.join(outputDir, "transcript.json"),
+        JSON.stringify(aggregateTranscript, null, 2),
+      );
+      console.log(`Transcript saved to ${outputRelativeDir}/transcript.json (v3 aggregate)`);
+      console.log(
+        `Local-only mode generated ${writtenTranscripts.length} independent v2 transcript(s); ` +
+          "the v3 aggregate transcript was also created.",
+      );
+    } else {
+      const transcript: TranscriptV2 = {
+        version: TRANSCRIPT_VERSION,
+        ceremonyId: manifest.ceremonyName,
+        participantOrder: participantOrder!,
+        circuits: circuitSummaries,
+        receipts: [...participantTranscriptReceipts, ...beaconReceipts],
+        beacon: beaconMetadata,
+        transcriptDigest: "",
+      };
+      transcript.transcriptDigest = transcriptDigest(transcript);
+      validateTranscriptStructure(
+        transcript,
+        new Set(circuitConfigs.map((circuit) => circuit.id)),
+      );
 
-    const transcriptPath = path.join(outputDir, "transcript.json");
-    await writeFile(transcriptPath, JSON.stringify(transcript, null, 2));
-    console.log(`Transcript saved to ${outputRelativeDir}/transcript.json`);
+      const transcriptPath = path.join(outputDir, "transcript.json");
+      await writeFile(transcriptPath, JSON.stringify(transcript, null, 2));
+      console.log(`Transcript saved to ${outputRelativeDir}/transcript.json`);
+    }
 
     // Permanent seal. Written last, after every artifact, so a mid-run failure
     // leaves the ceremony unsealed for the catch to reopen. Re-read and confirm
@@ -882,7 +1156,9 @@ async function main() {
     console.log(`  Beacon:  0x${beaconHex}`);
     console.log(`  Circuits finalized: ${circuitSummaries.length}`);
     console.log(`  Total contributions: ${totalContributions}`);
-    console.log(`  Transcript: ${outputRelativeDir}/transcript.json`);
+    console.log(
+      `  Transcript: ${outputRelativeDir}/transcript.json${localOnly ? " (v3 aggregate; per-circuit v2 files also written)" : ""}`,
+    );
     console.log(`  Verification keys: ${outputRelativeDir}/*.vkey.json`);
     console.log(`  Finalized zkeys:   ${outputRelativeDir}/*.final.zkey`);
     if (localOnly) {

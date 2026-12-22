@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 // compatible so the independently published circuits verifier can consume the
 // transcript emitted by this repository.
 export const TRANSCRIPT_VERSION = 2;
+export const TRANSCRIPT_V3_VERSION = 3;
 const SHA256 = /^(?:0x)?[0-9a-f]{64}$/i;
 const CONTRIBUTION_HASH = /^(?:0x)?[0-9a-f]{128}$/i;
 
@@ -45,7 +46,8 @@ export interface BeaconMetadata {
 export interface TranscriptV2 {
   version: number;
   ceremonyId: string;
-  participantOrder: string[];
+  participantOrder?: string[];
+  participantOrderByCircuit?: Record<string, string[]>;
   circuits: CeremonyCircuit[];
   receipts: TranscriptReceipt[];
   beacon: BeaconMetadata;
@@ -107,17 +109,21 @@ export function validateTranscriptStructure(
   transcript: TranscriptV2,
   expectedCircuitIds: ReadonlySet<string>,
 ): void {
-  if (transcript.version !== TRANSCRIPT_VERSION) {
+  if (transcript.version !== TRANSCRIPT_VERSION && transcript.version !== TRANSCRIPT_V3_VERSION) {
     throw new Error(
       `unsupported transcript version ${transcript.version}; expected ${TRANSCRIPT_VERSION}`,
     );
   }
   requireNonEmpty(transcript.ceremonyId, "ceremonyId");
-  if (!Array.isArray(transcript.participantOrder) || transcript.participantOrder.length === 0) {
-    throw new Error("participantOrder must contain at least one participant");
-  }
-  if (new Set(transcript.participantOrder).size !== transcript.participantOrder.length) {
-    throw new Error("participantOrder contains duplicates");
+  if (transcript.version === TRANSCRIPT_VERSION) {
+    if (!Array.isArray(transcript.participantOrder) || transcript.participantOrder.length === 0) {
+      throw new Error("participantOrder must contain at least one participant");
+    }
+    if (new Set(transcript.participantOrder).size !== transcript.participantOrder.length) {
+      throw new Error("participantOrder contains duplicates");
+    }
+  } else if (!transcript.participantOrderByCircuit || typeof transcript.participantOrderByCircuit !== "object") {
+    throw new Error("participantOrderByCircuit is required for transcript v3");
   }
   requireNonEmpty(transcript.beacon.source, "beacon.source");
   requireNonEmpty(transcript.beacon.value, "beacon.value");
@@ -149,7 +155,16 @@ export function validateTranscriptStructure(
     const receipts = transcript.receipts
       .filter((receipt) => receipt.circuitId === circuitId)
       .sort((left, right) => left.contributionIndex - right.contributionIndex);
-    if (receipts.length !== transcript.participantOrder.length + 1) {
+    const participantOrder = transcript.version === TRANSCRIPT_VERSION
+      ? transcript.participantOrder!
+      : transcript.participantOrderByCircuit![circuitId];
+    if (!Array.isArray(participantOrder) || participantOrder.length === 0) {
+      throw new Error(`${circuitId}: participant order is missing or empty`);
+    }
+    if (new Set(participantOrder).size !== participantOrder.length) {
+      throw new Error(`${circuitId}: participant order contains duplicates`);
+    }
+    if (receipts.length !== participantOrder.length + 1) {
       throw new Error(`${circuitId}: unexpected receipt count`);
     }
     let previousContribution: string | null = null;
@@ -159,7 +174,7 @@ export function validateTranscriptStructure(
       const receipt = receipts[offset]!;
       const isBeacon = offset === receipts.length - 1;
       if (receipt.contributionIndex !== offset + 1) throw new Error(`${circuitId}: non-contiguous contribution index`);
-      if (receipt.participantId !== (isBeacon ? "beacon" : transcript.participantOrder[offset]) ||
+      if (receipt.participantId !== (isBeacon ? "beacon" : participantOrder[offset]) ||
           receipt.contributionType !== (isBeacon ? "beacon" : "participant")) {
         throw new Error(`${circuitId} #${offset + 1}: unexpected participant or contribution type`);
       }
