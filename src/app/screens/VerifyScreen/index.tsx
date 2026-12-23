@@ -15,7 +15,7 @@ export function VerifyScreen({
   onBack: () => void;
   onVerify: (receiptJson: string) => Promise<ReceiptResponse[]>;
 }) {
-  const { copy } = useCeremonyConfig();
+  const { copy, ...config } = useCeremonyConfig();
   const [input, setInput] = useState("");
   const [status, setStatus] = useState<"idle" | "verifying" | "success" | "error">(
     "idle",
@@ -38,6 +38,15 @@ export function VerifyScreen({
       setStatus("error");
     }
   };
+
+  const formatUtc = (value: string | null | undefined) =>
+    value
+      ? new Date(value).toISOString().replace("T", " ").replace(".000Z", " UTC")
+      : "Not set";
+  const beaconTime = new Date(config.provenance.beaconTime)
+    .toISOString()
+    .replace("T", " ")
+    .replace(".000Z", " UTC");
 
   return (
     <ScreenWrapper className="screenLayout">
@@ -110,6 +119,57 @@ export function VerifyScreen({
           </div>
         </div>
       )}
+
+      <div className="card">
+        <h3 className={styles.provenanceTitle}>{copy.landing.provenanceTitle}</h3>
+        <dl className={styles.provenanceGrid}>
+          <dt>{copy.landing.startTimeLabel}</dt>
+          <dd>{formatUtc(config.startDate)}</dd>
+          <dt>{copy.landing.endTimeLabel}</dt>
+          <dd>{formatUtc(config.endDate)}</dd>
+          <dt>{copy.landing.circuitSourceLabel}</dt>
+          <dd>
+            <a href={config.provenance.circuitRepository} target="_blank" rel="noreferrer">
+              zero1develop/circuits
+            </a>
+          </dd>
+          <dt>{copy.landing.frozenCommitLabel}</dt>
+          <dd>
+            <a
+              href={`${config.provenance.circuitRepository}/commit/${config.provenance.circuitCommit}`}
+              target="_blank"
+              rel="noreferrer"
+              className={styles.commitLink}
+            >
+              {config.provenance.circuitCommit}
+            </a>
+          </dd>
+          {config.provenance.circuitTag && (
+            <>
+              <dt>{copy.landing.releaseTagLabel}</dt>
+              <dd>
+                <a
+                  href={`${config.provenance.circuitRepository}/tree/${config.provenance.circuitTag}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {config.provenance.circuitTag}
+                </a>
+              </dd>
+            </>
+          )}
+          <dt>{copy.landing.curveLabel}</dt>
+          <dd>{config.provenance.curve}</dd>
+          <dt>{copy.landing.ptauFileLabel}</dt>
+          <dd>{config.provenance.ptauFile}</dd>
+          <dt>{copy.landing.ptauHashLabel}</dt>
+          <dd className={styles.commitLink}>{config.provenance.ptauSha256}</dd>
+          <dt>{copy.landing.beaconCommitmentLabel}</dt>
+          <dd>{beaconTime}</dd>
+          <dt>{copy.landing.beaconSlotLabel}</dt>
+          <dd>{config.provenance.beaconSlot.toLocaleString("en-US")}</dd>
+        </dl>
+      </div>
 
       <Button variant="secondary" size="small" onClick={onBack}>
         {copy.verify.backCta}

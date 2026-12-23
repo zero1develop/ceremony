@@ -232,13 +232,59 @@ export function LandingScreen({
         </div>
 
         <div className={cn("card", styles.provenanceCard)}>
+          <h3 className={styles.provenanceTitle}>
+            {copy.landing.provenanceTitle}
+          </h3>
           <dl className={styles.provenanceGrid}>
             <dt>{copy.landing.startTimeLabel}</dt>
             <dd>{startTime}</dd>
             <dt>{copy.landing.endTimeLabel}</dt>
             <dd>{endTime}</dd>
+            <dt>{copy.landing.circuitSourceLabel}</dt>
+            <dd>
+              <a
+                href={config.provenance.circuitRepository}
+                target="_blank"
+                rel="noreferrer"
+              >
+                zero1develop/circuits
+              </a>
+            </dd>
+            <dt>{copy.landing.frozenCommitLabel}</dt>
+            <dd>
+              <a
+                href={`${config.provenance.circuitRepository}/commit/${config.provenance.circuitCommit}`}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.commitLink}
+              >
+                {config.provenance.circuitCommit}
+              </a>
+            </dd>
+            {config.provenance.circuitTag && (
+              <>
+                <dt>{copy.landing.releaseTagLabel}</dt>
+                <dd>
+                  <a
+                    href={`${config.provenance.circuitRepository}/tree/${config.provenance.circuitTag}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {config.provenance.circuitTag}
+                  </a>
+                </dd>
+              </>
+            )}
+            <dt>{copy.landing.curveLabel}</dt>
+            <dd>{config.provenance.curve}</dd>
+            <dt>{copy.landing.ptauFileLabel}</dt>
+            <dd>{config.provenance.ptauFile}</dd>
+            <dt>{copy.landing.ptauHashLabel}</dt>
+            <dd className={styles.commitLink}>{config.provenance.ptauSha256}</dd>
             <dt>{copy.landing.beaconCommitmentLabel}</dt>
             <dd>{beaconTime}</dd>
+            <dt>{copy.landing.beaconSlotLabel}</dt>
+            <dd>{config.provenance.beaconSlot.toLocaleString("en-US")}</dd>
           </dl>
         </div>
 
